@@ -59,10 +59,14 @@ export default function SyncStatus({ launcherNote }: LauncherNoteProps) {
         html: true,
         title: escapeQuotes(title)
     });
+// 检测是否是垂直布局（左侧工具栏）
+const isVerticalLayout = !window.matchMedia("(min-width: 1100px)").matches || 
+document.getElementById("launcher-container")?.style.flexDirection === "column";
 
     return (syncServerHost &&
         <div
             class="sync-status-widget launcher-button"
+            style={{ display: "flex", flexDirection: "column", alignItems: "center" }}
             onContextMenu={launcherContextMenuHandler(launcherNote)}
         >
             <div class="sync-status">
@@ -80,6 +84,19 @@ export default function SyncStatus({ launcherNote }: LauncherNoteProps) {
                     )}
                 </span>
             </div>
+            {isVerticalLayout && (
+                <span style={{ 
+                    fontSize: "10px", 
+                    marginTop: "2px", 
+                    textAlign: "center",
+                    maxWidth: "60px",
+                    overflow: "hidden",
+                    textOverflow: "ellipsis",
+                    whiteSpace: "nowrap"
+                }}>
+                    {title}
+                </span>
+            )}
         </div>
     );
 }

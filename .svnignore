@@ -1,0 +1,4 @@
+# TriliumNext - SVN Ignore
+# 只忽略依赖目录，其他所有源代码都上传到 SVN 以便前后端同步
+
+node_modules

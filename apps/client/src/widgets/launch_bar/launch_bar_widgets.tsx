@@ -50,25 +50,59 @@ export function LaunchBarDropdownButton({ children, icon, dropdownOptions, launc
     const resolvedButtonProps = launcherNote && !buttonProps?.onContextMenu
         ? { ...buttonProps, onContextMenu: launcherContextMenuHandler(launcherNote) }
         : buttonProps;
-
+    const showLabelBelow = titlePosition === "right"; // 垂直布局时在下方显示文字
+    
     return (
-        <Dropdown
-            className="right-dropdown-widget"
-            buttonClassName="right-dropdown-button launcher-button"
-            hideToggleArrow
-            text={<Icon icon={icon} />}
-            titlePosition={titlePosition}
-            titleOptions={{ animation: false }}
-            dropdownOptions={{
-                ...dropdownOptions,
-                popperConfig: {
-                    placement: titlePosition
-                }
-            }}
-            mobileBackdrop
-            buttonProps={resolvedButtonProps}
-            {...props}
-        >{children}</Dropdown>
+        // <Dropdown
+        //     className="right-dropdown-widget"
+        //     buttonClassName="right-dropdown-button launcher-button"
+        //     hideToggleArrow
+        //     text={<Icon icon={icon} />}
+        //     titlePosition={titlePosition}
+        //     titleOptions={{ animation: false }}
+        //     dropdownOptions={{
+        //         ...dropdownOptions,
+        //         popperConfig: {
+        //             placement: titlePosition
+        //         }
+        //     }}
+        //     mobileBackdrop
+        //     buttonProps={resolvedButtonProps}
+        //     {...props}
+        // >{children}</Dropdown>
+        <div style={{ display: "flex", flexDirection: "column", alignItems: "center" }}>
+            <Dropdown
+                className="right-dropdown-widget"
+                buttonClassName="right-dropdown-button launcher-button"
+                hideToggleArrow
+                text={showLabelBelow ? <Icon icon={icon} /> : <><Icon icon={icon} /> {props.title}</>}
+                titlePosition={titlePosition}
+                titleOptions={{ animation: false }}
+                dropdownOptions={{
+                    ...dropdownOptions,
+                    popperConfig: {
+                        placement: titlePosition
+                    }
+                }}
+                mobileBackdrop
+                buttonProps={resolvedButtonProps}
+                {...props}
+            >{children}</Dropdown>
+            {showLabelBelow && props.title && (
+                <span style={{ 
+                    fontSize: "10px", 
+                    marginTop: "2px", 
+                    textAlign: "center",
+                    maxWidth: "60px",
+                    overflow: "hidden",
+                    textOverflow: "ellipsis",
+                    whiteSpace: "nowrap",
+                    lineHeight: "1.2"
+                }}>
+                    {props.title}
+                </span>
+            )}
+        </div>
     );
 }
 
