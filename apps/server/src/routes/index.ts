@@ -1,5 +1,5 @@
 import { BootstrapDefinition } from "@triliumnext/commons";
-import { attributes, BNote, getSharedBootstrapItems, icon_packs as iconPackService, options as optionService, sql_init, task_states } from "@triliumnext/core";
+import { attributes, BNote, getSharedBootstrapItems, icon_packs as iconPackService, options as optionService, setCurrentUserId, sql_init, task_states } from "@triliumnext/core";
 import type { Request, Response } from "express";
 
 import packageJson from "../../package.json" with { type: "json" };
@@ -62,6 +62,11 @@ export function bootstrap(req: Request, res: Response) {
         validateOnReuse: false      // if validation fails, generate a new token instead of throwing an error
     });
     getLog().info(`CSRF token generation: ${csrfToken ? "Successful" : "Failed"}`);
+
+    // Set user context before loading options so that user-scoped options are returned
+    const ssoUserId = (req.session as any)?.ssoUserId || null;
+    getLog().info(`[BOOTSTRAP] Setting userId from session: ${ssoUserId}, session=${JSON.stringify({loggedIn: req.session.loggedIn, ssoUserId: (req.session as any)?.ssoUserId})}`);
+    setCurrentUserId(ssoUserId);
 
     const options = optionService.getOptionMap();
     const nativeTitleBarVisible = options.nativeTitleBarVisible === "true";

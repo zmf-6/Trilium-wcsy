@@ -10,6 +10,7 @@ import searchService, { EMPTY_RESULT, type SearchNoteResult } from "../../servic
 import { ValidationError } from "../../errors.js";
 import becca_service from "../../becca/becca_service.js";
 import { getHoistedNoteId } from "../../services/context.js";
+import { getCurrentUserId } from "../../services/user_context.js";
 
 function searchFromNote(req: Request<{ noteId: string }>): SearchNoteResult {
     const note = becca.getNoteOrThrow(req.params.noteId);
@@ -47,6 +48,7 @@ function searchAndExecute(req: Request<{ noteId: string }>) {
 
 function quickSearch(req: Request<{ searchString: string }>) {
     const { searchString } = req.params;
+    const userId = getCurrentUserId();
 
     const searchContext = new SearchContext({
         fastSearch: false,
@@ -58,7 +60,23 @@ function quickSearch(req: Request<{ searchString: string }>) {
     });
 
     // Execute search with our context
-    const allSearchResults = searchService.findResultsWithQuery(searchString, searchContext);
+    let allSearchResults = searchService.findResultsWithQuery(searchString, searchContext);
+    
+    // 🔑 CRITICAL: Filter results by userId in multi-user mode to prevent data leakage!
+    if (userId) {
+        allSearchResults = allSearchResults.filter((result) => {
+            const note = becca.getNote(result.noteId);
+            if (!note) return false;
+            
+            const noteUserId = (note as any).userId;
+            
+            if (noteUserId === userId) return true;
+            if (!noteUserId && isSystemNoteOrResource(result.noteId)) return true;
+            
+            return false;
+        });
+    }
+    
     const trimmed = allSearchResults.slice(0, 200);
 
     // Extract snippets using highlightedTokens from our context
@@ -95,8 +113,25 @@ function quickSearch(req: Request<{ searchString: string }>) {
     };
 }
 
+// System note IDs visible in search results for all users
+function isSystemNoteOrResource(noteId: string): boolean {
+    const SYSTEM_NOTE_IDS = new Set([
+        "root", "_hidden", "_search", "_globalNoteMap", "_sqlConsole",
+        "_llmChat", "_share", "_bulkAction", "_taskStates",
+        "_taskStateNone", "_taskStateDoing", "_taskStateDone",
+        "_taskStateMaybe", "_taskStateCancelled",
+        "_lbRoot", "_lbAvailableLaunchers", "_lbVisibleLaunchers",
+        "_options", "_help", "_etapiTokens", "_mobileRoot"
+    ]);
+    
+    return SYSTEM_NOTE_IDS.has(noteId) || 
+           noteId.startsWith("_help_") || 
+           noteId.startsWith("_template_");
+}
+
 function search(req: Request<{ searchString: string }>) {
     const { searchString } = req.params;
+    const userId = getCurrentUserId();
 
     const searchContext = new SearchContext({
         fastSearch: false,
@@ -105,7 +140,24 @@ function search(req: Request<{ searchString: string }>) {
         ignoreHoistedNote: true
     });
 
-    return searchService.findResultsWithQuery(searchString, searchContext).map((sr) => sr.noteId);
+    let results = searchService.findResultsWithQuery(searchString, searchContext).map((sr) => sr.noteId);
+    
+    // 🔑 Filter by userId in multi-user mode to prevent cross-user data exposure
+    if (userId) {
+        results = results.filter(noteId => {
+            const note = becca.getNote(noteId);
+            if (!note) return false;
+            
+            const noteUserId = (note as any).userId;
+            
+            if (noteUserId === userId) return true;
+            if (!noteUserId && isSystemNoteOrResource(noteId)) return true;
+            
+            return false;
+        });
+    }
+    
+    return results;
 }
 
 function getRelatedNotes(req: Request) {
@@ -149,14 +201,32 @@ function getRelatedNotes(req: Request) {
 }
 
 function searchTemplates() {
+    const userId = getCurrentUserId();
     const query = getHoistedNoteId() === "root" ? "#template" : "#template OR #workspaceTemplate";
 
-    return searchService
+    let templates = searchService
         .searchNotes(query, {
             includeArchivedNotes: true,
             ignoreHoistedNote: false
         })
         .map((note) => note.noteId);
+    
+    // 🔑 Filter templates by userId in multi-user mode
+    if (userId) {
+        templates = templates.filter(noteId => {
+            const note = becca.getNote(noteId);
+            if (!note) return false;
+            
+            const noteUserId = (note as any).userId;
+            
+            if (noteUserId === userId) return true;
+            if (!noteUserId && isSystemNoteOrResource(noteId)) return true;
+            
+            return false;
+        });
+    }
+    
+    return templates;
 }
 
 export default {

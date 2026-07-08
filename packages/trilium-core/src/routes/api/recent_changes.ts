@@ -4,26 +4,61 @@ import becca from "../../becca/becca.js";
 import type { Request } from "express";
 import type { RecentChangeRow } from "@triliumnext/commons";
 import { getSql } from "../../services/sql/index.js";
+import { getCurrentUserId } from "../../services/user_context.js";
+
+// System note IDs that are visible to all users in recent changes
+const SYSTEM_NOTE_IDS = new Set([
+    "root", "_hidden", "_search", "_globalNoteMap", "_sqlConsole",
+    "_llmChat", "_share", "_bulkAction", "_taskStates",
+    "_taskStateNone", "_taskStateDoing", "_taskStateDone",
+    "_taskStateMaybe", "_taskStateCancelled",
+    "_lbRoot", "_lbAvailableLaunchers", "_lbVisibleLaunchers",
+    "_options", "_help", "_etapiTokens", "_mobileRoot"
+]);
+
+// Prefix patterns for system resource notes
+const SYSTEM_RESOURCE_PREFIXES = [
+    "_help_", "_template_"
+];
+
+function isSystemNoteOrResource(noteId: string): boolean {
+    if (SYSTEM_NOTE_IDS.has(noteId)) return true;
+    return SYSTEM_RESOURCE_PREFIXES.some(prefix => noteId.startsWith(prefix));
+}
 
 function getRecentChanges(req: Request<{ ancestorNoteId: string }>) {
     const { ancestorNoteId } = req.params;
+    const userId = getCurrentUserId();
 
     let recentChanges: RecentChangeRow[] = [];
 
     const sql = getSql();
-    const revisionRows = sql.getRows<RecentChangeRow>(`
+    
+    // Build query with STRICT userId filter for multi-user isolation
+    let revisionQuery = `
         SELECT
             notes.noteId,
             notes.isDeleted AS current_isDeleted,
             notes.deleteId AS current_deleteId,
             notes.title AS current_title,
             notes.isProtected AS current_isProtected,
+            notes.userId AS note_userId,
             revisions.title,
             revisions.utcDateCreated AS utcDate,
             revisions.dateCreated AS date
         FROM
             revisions
-            JOIN notes USING(noteId)`);
+            JOIN notes USING(noteId)`;
+    
+    // In multi-user mode: ONLY show current user's notes + system resources
+    if (userId) {
+        // Strict filtering: only notes belonging to this user
+        // We'll handle system resources in application-level filtering below
+        revisionQuery += ` WHERE notes.userId = ?`;
+    }
+    
+    const revisionParams = userId ? [userId] : [];
+    const revisionRows = sql.getRows<RecentChangeRow>(revisionQuery, revisionParams);
 
     for (const revisionRow of revisionRows) {
         const note = becca.getNote(revisionRow.noteId);
@@ -37,29 +72,42 @@ function getRecentChanges(req: Request<{ ancestorNoteId: string }>) {
     // now we need to also collect date points not represented in note revisions:
     // 1. creation for all notes (dateCreated)
     // 2. deletion for deleted notes (dateModified)
-    const noteRows = sql.getRows<RecentChangeRow>(`
+    let noteQuery = `
             SELECT
                 notes.noteId,
                 notes.isDeleted AS current_isDeleted,
                 notes.deleteId AS current_deleteId,
                 notes.title AS current_title,
                 notes.isProtected AS current_isProtected,
+                notes.userId AS note_userId,
                 notes.title,
-                notes.utcDateCreated AS utcDate, -- different from the second SELECT
-                notes.dateCreated AS date        -- different from the second SELECT
-            FROM notes
-        UNION ALL
+                notes.utcDateCreated AS utcDate,
+                notes.dateCreated AS date
+            FROM notes`;
+    
+    let deletionQuery = `
             SELECT
                 notes.noteId,
                 notes.isDeleted AS current_isDeleted,
                 notes.deleteId AS current_deleteId,
                 notes.title AS current_title,
                 notes.isProtected AS current_isProtected,
+                notes.userId AS note_userId,
                 notes.title,
-                notes.utcDateModified AS utcDate, -- different from the first SELECT
-                notes.dateModified AS date        -- different from the first SELECT
+                notes.utcDateModified AS utcDate,
+                notes.dateModified AS date
             FROM notes
-            WHERE notes.isDeleted = 1`);
+            WHERE notes.isDeleted = 1`;
+    
+    // In multi-user mode: STRICT filtering - only current user's notes
+    if (userId) {
+        noteQuery += ` WHERE notes.userId = ?`;
+        deletionQuery += ` AND notes.userId = ?`;
+    }
+    
+    const fullQuery = `${noteQuery} UNION ALL ${deletionQuery}`;
+    const noteParams = userId ? [userId, userId] : [];
+    const noteRows = sql.getRows<RecentChangeRow>(fullQuery, noteParams);
 
     for (const noteRow of noteRows) {
         const note = becca.getNote(noteRow.noteId);
@@ -68,6 +116,23 @@ function getRecentChanges(req: Request<{ ancestorNoteId: string }>) {
         if (ancestorNoteId === "root" || note?.hasAncestor(ancestorNoteId)) {
             recentChanges.push(noteRow);
         }
+    }
+
+    // FINAL FILTERING: In multi-user mode, ensure strict isolation
+    if (userId) {
+        recentChanges = recentChanges.filter(change => {
+            const noteUserId = change.note_userId;
+            
+            // Allow if:
+            // 1. Note belongs to current user
+            if (noteUserId === userId) return true;
+            
+            // 2. Note is a system resource (visible to all)
+            if (isSystemNoteOrResource(change.noteId)) return true;
+            
+            // Block everything else (other users' notes, legacy public notes)
+            return false;
+        });
     }
 
     recentChanges.sort((a, b) => (a.utcDate > b.utcDate ? -1 : 1));

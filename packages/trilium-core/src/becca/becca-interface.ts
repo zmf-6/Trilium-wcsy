@@ -29,6 +29,8 @@ export default class Becca {
     /** Points from attribute type-name to list of attributes */
     attributeIndex!: Record<string, BAttribute[]>;
     options!: Record<string, BOption>;
+    /** Complete list of all options (including per-user duplicates) for userId-scoped lookups */
+    allOptionsList!: BOption[];
     etapiTokens!: Record<string, BEtapiToken>;
 
     allNoteSetCache: NoteSet | null;
@@ -58,6 +60,7 @@ export default class Becca {
         this.attributes = {};
         this.attributeIndex = {};
         this.options = {};
+        this.allOptionsList = [];
         this.etapiTokens = {};
 
         this.dirtyNoteSetCache();
@@ -213,6 +216,31 @@ export default class Becca {
 
     getOption(name: string): BOption | null {
         return Object.hasOwn(this.options, name) ? this.options[name] : null;
+    }
+
+    /**
+     * Get option value scoped to a specific userId.
+     * Returns user-specific option if exists, otherwise falls back to global (userId=NULL) option.
+     */
+    getOptionForUser(name: string, userId: string | null): BOption | null {
+        if (!userId) {
+            return this.getOption(name);
+        }
+
+        let userOption: BOption | null = null;
+        let globalOption: BOption | null = null;
+
+        for (const opt of this.allOptionsList) {
+            if (opt.name === name) {
+                if (opt.userId === userId) {
+                    userOption = opt;
+                } else if (!opt.userId) {
+                    globalOption = opt;
+                }
+            }
+        }
+
+        return userOption || globalOption || this.getOption(name);
     }
 
     getEtapiTokens(): BEtapiToken[] {

@@ -43,6 +43,7 @@ export * as icon_packs from "./services/icon_packs";
 export * as task_states from "./services/task_states";
 export { getContext, type ExecutionContext } from "./services/context";
 export * as cls from "./services/context";
+export { getCurrentUserId, setCurrentUserId } from "./services/user_context";
 export * as i18n from "./services/i18n";
 export * from "./errors";
 export { default as getInstanceId } from "./services/instance_id";

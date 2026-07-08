@@ -8,12 +8,12 @@ import { initReactI18next } from "react-i18next";
  */
 export const translationsInitializedPromise = $.Deferred();
 
-export async function initLocale(locale: LOCALE_IDS = "en") {
+export async function initLocale(locale: LOCALE_IDS = "cn") {
 
     i18next.use(initReactI18next);
     await i18next.use(i18nextHttpBackend).init({
         lng: locale,
-        fallbackLng: "en",
+        fallbackLng: "cn",
         backend: {
             loadPath: `${window.glob.assetPath}/translations/{{lng}}/{{ns}}.json`
         },

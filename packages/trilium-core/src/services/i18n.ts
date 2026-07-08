@@ -25,11 +25,11 @@ function getCurrentLanguage(): LOCALE_IDS {
     if (sql_init.isDbInitialized()) {
         language = options.getOptionOrNull("locale");
         if (!language) {
-            console.info("Language option not found, falling back to en.");
+            console.info("Language option not found, falling back to cn (简体中文).");
         }
     }
 
-    return (language ?? "en") as LOCALE_IDS;
+    return (language ?? "cn") as LOCALE_IDS;
 }
 
 export async function changeLanguage(locale: string) {
@@ -39,12 +39,12 @@ export async function changeLanguage(locale: string) {
 
 export function getCurrentLocale() {
     if (!sql_init.isDbInitialized()) {
-        // If DB is not initialized, we cannot get the locale from options, so we return English as a default.
-        return LOCALES.find(l => l.id === "en")!;
+        // If DB is not initialized, default to Chinese (简体中文) for auto-initialization
+        return LOCALES.find(l => l.id === "cn")!;
     }
 
-    const localeId = options.getOptionOrNull("locale") ?? "en";
+    const localeId = options.getOptionOrNull("locale") ?? "cn";
     const currentLocale = LOCALES.find(l => l.id === localeId);
-    if (!currentLocale) return LOCALES.find(l => l.id === "en")!;
+    if (!currentLocale) return LOCALES.find(l => l.id === "cn")!;
     return currentLocale;
 }

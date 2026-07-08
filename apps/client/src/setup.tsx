@@ -52,10 +52,20 @@ function renderState(state: State, setState: (state: State) => void) {
 }
 
 function App() {
-    const [state, setState] = useState<State>("selectLanguage");
+    const [state, setState] = useState<State>("createNewDocumentEmpty");  // 空数据库（稍后按用户独立导入demo.zip）
     const [prevState, setPrevState] = useState<State | null>(null);
     const [transitioning, setTransitioning] = useState(false);
     const prevStateRef = useRef<State>(state);
+
+    useEffect(() => {
+        // Auto-initialization: Directly show loading screen on first visit
+        // This enables seamless first-time setup for iframe embedding (Vite integration)
+        const urlParams = new URLSearchParams(window.location.search);
+        const hasToken = urlParams.has("token");
+        
+        console.log("[AUTO-INIT] Auto-initialization started...", { hasToken });
+        console.log("[AUTO-INIT] Showing loading screen directly (no setup wizard)");
+    }, []);
 
     function handleSetState(newState: State) {
         setPrevState(prevStateRef.current);

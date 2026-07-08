@@ -50,9 +50,22 @@ async function initDbConnection() {
         return;
     }
 
+    const log = getLog();
+    
     await migrationService.migrateIfNecessary();
 
     const sql = getSql();
+    
+    // 🔑 PERFORMANCE: Enable WAL (Write-Ahead Logging) mode for better concurrent read/write performance
+    // WAL mode allows concurrent readers while writing, which is crucial for multi-user scenarios
+    sql.execute('PRAGMA journal_mode=WAL');
+    sql.execute('PRAGMA synchronous=NORMAL');  // Slightly less safe than FULL, but much faster
+    sql.execute('PRAGMA cache_size=-64000');   // 64MB cache (negative value = KB)
+    sql.execute('PRAGMA temp_store=MEMORY');    // Store temp tables in memory
+    sql.execute('PRAGMA mmap_size=268435456');  // 256MB memory-mapped I/O for faster reads
+    
+    log.info("Database performance optimizations enabled: WAL mode, increased cache, memory-mapped I/O");
+
     sql.execute('CREATE TEMP TABLE IF NOT EXISTS "param_list" (`paramId` TEXT NOT NULL PRIMARY KEY)');
 
     sql.execute(`

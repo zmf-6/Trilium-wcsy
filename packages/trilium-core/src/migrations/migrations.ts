@@ -9,6 +9,26 @@ export function getMaxMigrationVersion() {
 
 // Migrations should be kept in descending order, so the latest migration is first.
 export const MIGRATIONS: (SqlMigration | JsMigration)[] = [
+    // Performance optimization for multi-user support (indexes)
+    {
+        version: 243,
+        module: async () => import("./0243__performance_optimization_multiuser.js")
+    },
+    // Fix journal/calendar note user IDs for multi-user isolation
+    {
+        version: 242,
+        module: async () => import("./0242__fix_journal_user_ids.js")
+    },
+    // Add userId column to notes table for multi-user data isolation
+    {
+        version: 241,
+        module: async () => import("./0241__add_user_id_notes.js")
+    },
+    // Add userId column to options table for multi-user SSO support
+    {
+        version: 240,
+        module: async () => import("./0240__add_user_id_options.js")
+    },
     // Add description column to revisions table for manual revision comments
     {
         version: 238,

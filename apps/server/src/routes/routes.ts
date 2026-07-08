@@ -49,7 +49,7 @@ const GET = "get",
     DEL = "delete";
 
 function register(app: express.Application) {
-    route(GET, "/login", [auth.checkAppInitialized, auth.checkPasswordSet], loginRoute.loginPage);
+    route(GET, "/login", [auth.checkAppInitialized], loginRoute.loginPage);
     route(GET, "/set-password", [auth.checkAppInitialized, auth.checkPasswordNotSet], loginRoute.setPasswordPage);
 
     const loginRateLimiter = rateLimit({

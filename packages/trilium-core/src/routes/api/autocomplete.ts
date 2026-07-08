@@ -8,6 +8,7 @@ import { getSql } from "../../services/sql/index.js";
 import { escapeHtml } from "../../services/utils/index.js";
 import { ValidationError } from "../../errors.js";
 import becca_service from "../../becca/becca_service.js";
+import { getCurrentUserId } from "../../services/user_context.js";
 
 function getAutocomplete(req: Request) {
     if (typeof req.query.query !== "string") {
@@ -40,11 +41,18 @@ function getAutocomplete(req: Request) {
 function getRecentNotes(activeNoteId: string) {
     let extraCondition = "";
     const params = [activeNoteId];
+    const userId = getCurrentUserId();
 
     const hoistedNoteId = cls.getHoistedNoteId();
     if (hoistedNoteId !== "root") {
         extraCondition = `AND recent_notes.notePath LIKE ?`;
         params.push(`%${hoistedNoteId}%`);
+    }
+
+    // In multi-user mode: STRICT filtering - only current user's notes
+    if (userId) {
+        extraCondition += ` AND notes.userId = ?`;
+        params.push(userId);
     }
 
     const recentNotes = becca.getRecentNotesFromQuery(
@@ -64,7 +72,18 @@ function getRecentNotes(activeNoteId: string) {
         params
     );
 
-    return recentNotes.map((rn) => {
+    // STRICT client-side filtering in multi-user mode
+    const filteredRecentNotes = userId 
+        ? recentNotes.filter(rn => {
+              const note = becca.getNote(rn.noteId);
+              if (!note) return false; // Skip if note not found
+              const noteUserId = (note as any).userId;
+              // ONLY show current user's notes in strict mode
+              return noteUserId === userId;
+          })
+        : recentNotes;
+
+    return filteredRecentNotes.map((rn) => {
         const notePathArray = rn.notePath.split("/");
 
         const { title, icon } = becca_service.getNoteTitleAndIcon(notePathArray[notePathArray.length - 1]);

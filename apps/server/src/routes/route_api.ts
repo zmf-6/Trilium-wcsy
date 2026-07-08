@@ -1,4 +1,4 @@
-import { entity_changes as entityChangesService, NotFoundError, routes, ValidationError } from "@triliumnext/core";
+import { entity_changes as entityChangesService, NotFoundError, routes, ValidationError, setCurrentUserId } from "@triliumnext/core";
 import express, { type RequestHandler } from "express";
 import type { ParamsDictionary } from "express-serve-static-core";
 import multer from "multer";
@@ -91,6 +91,9 @@ function internalRoute<P extends ParamsDictionary>(method: HttpMethod, path: str
                 cls.set("componentId", req.headers["trilium-component-id"]);
                 cls.set("localNowDateTime", req.headers["trilium-local-now-datetime"]);
                 cls.set("hoistedNoteId", req.headers["trilium-hoisted-note-id"] || "root");
+                
+                // Set user context for multi-user data isolation
+                setCurrentUserId((req.session as any)?.ssoUserId || null);
 
                 const cb = () => routeHandler(req, res, next);
 

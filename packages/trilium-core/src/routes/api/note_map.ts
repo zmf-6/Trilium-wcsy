@@ -4,6 +4,37 @@ import becca from "../../becca/becca";
 import type { BacklinkCountResponse, BacklinksResponse } from "@triliumnext/commons";
 import type { Request } from "express";
 import { HTMLElement, parse, TextNode } from "node-html-parser";
+import { getCurrentUserId } from "../../services/user_context.js";
+
+// System note IDs visible to all users in note map
+const SYSTEM_NOTE_IDS = new Set([
+    "root", "_hidden", "_search", "_globalNoteMap", "_sqlConsole",
+    "_llmChat", "_share", "_bulkAction", "_taskStates",
+    "_taskStateNone", "_taskStateDoing", "_taskStateDone",
+    "_taskStateMaybe", "_taskStateCancelled",
+    "_lbRoot", "_lbAvailableLaunchers", "_lbVisibleLaunchers",
+    "_options", "_help", "_etapiTokens", "_mobileRoot"
+]);
+
+function isSystemNoteOrResource(noteId: string): boolean {
+    return SYSTEM_NOTE_IDS.has(noteId) || noteId.startsWith("_help_") || noteId.startsWith("_template_");
+}
+
+function isNoteVisibleForUser(note: BNote, userId: string | null): boolean {
+    if (!userId) return true; // Single user mode - show all
+    
+    const noteUserId = (note as any).userId;
+    
+    // Allow if:
+    // 1. Note belongs to current user
+    if (noteUserId === userId) return true;
+    
+    // 2. Note is a system resource (visible to all)
+    if (isSystemNoteOrResource(note.noteId)) return true;
+    
+    // Block everything else (other users' notes, legacy public notes)
+    return false;
+}
 
 interface TreeLink {
     sourceNoteId: string;
@@ -99,6 +130,7 @@ function getNeighbors(note: BNote, depth: number): string[] {
 
 function getLinkMap(req: Request<{ noteId: string }>) {
     const mapRootNote = becca.getNoteOrThrow(req.params.noteId);
+    const userId = getCurrentUserId();
 
     // if the map root itself has "excludeFromNoteMap" attribute (journal typically) then there wouldn't be anything
     // to display, so we'll just ignore it
@@ -121,14 +153,32 @@ function getLinkMap(req: Request<{ noteId: string }>) {
         }).notes;
     }
 
-    const noteIds = new Set<string>(unfilteredNotes.filter((note) => ignoreExcludeFromNoteMap || !note.isLabelTruthy("excludeFromNoteMap")).map((note) => note.noteId));
+    // Apply user isolation filter in multi-user mode
+    let filteredNotes = unfilteredNotes;
+    if (userId) {
+        filteredNotes = unfilteredNotes.filter((note) => isNoteVisibleForUser(note, userId));
+    }
+
+    const noteIds = new Set<string>(filteredNotes.filter((note) => ignoreExcludeFromNoteMap || !note.isLabelTruthy("excludeFromNoteMap")).map((note) => note.noteId));
 
     if (mapRootNote.type === "search") {
         noteIds.delete(mapRootNote.noteId);
     }
 
-    for (const noteId of getNeighbors(mapRootNote, 3)) {
-        noteIds.add(noteId);
+    // Only add neighbors that belong to current user in multi-user mode
+    if (!userId) {
+        for (const noteId of getNeighbors(mapRootNote, 3)) {
+            noteIds.add(noteId);
+        }
+    } else {
+        // In multi-user mode, only add neighbor notes that belong to current user or are system resources
+        const allNeighborIds = getNeighbors(mapRootNote, 3);
+        for (const neighborId of allNeighborIds) {
+            const neighborNote = becca.getNote(neighborId);
+            if (neighborNote && isNoteVisibleForUser(neighborNote, userId)) {
+                noteIds.add(neighborId);
+            }
+        }
     }
 
     const noteIdsArray = Array.from(noteIds);
@@ -177,6 +227,8 @@ function getLinkMap(req: Request<{ noteId: string }>) {
 
 function getTreeMap(req: Request<{ noteId: string }>) {
     const mapRootNote = becca.getNoteOrThrow(req.params.noteId);
+    const userId = getCurrentUserId();
+    
     // if the map root itself has "excludeFromNoteMap" (journal typically) then there wouldn't be anything to display,
     // so we'll just ignore it
     const ignoreExcludeFromNoteMap = mapRootNote.isLabelTruthy("excludeFromNoteMap");
@@ -186,7 +238,13 @@ function getTreeMap(req: Request<{ noteId: string }>) {
         includeHidden: mapRootNote.isInHiddenSubtree()
     });
 
-    const notes = subtree.notes
+    // Apply user isolation filter in multi-user mode
+    let filteredSubtreeNotes = subtree.notes;
+    if (userId) {
+        filteredSubtreeNotes = subtree.notes.filter((note) => isNoteVisibleForUser(note, userId));
+    }
+
+    const notes = filteredSubtreeNotes
         .filter((note) => ignoreExcludeFromNoteMap || !note.isLabelTruthy("excludeFromNoteMap"))
         .filter((note) => {
             if (note.type !== "image" || note.getChildNotes().length > 0) {
@@ -206,11 +264,23 @@ function getTreeMap(req: Request<{ noteId: string }>) {
     const noteIds = new Set<string>();
     notes.forEach(([noteId]) => noteId && noteIds.add(noteId));
 
+    // Filter relationships to only include those between visible notes in multi-user mode
     const links: TreeLink[] = [];
 
     for (const { parentNoteId, childNoteId } of subtree.relationships) {
         if (!noteIds.has(parentNoteId) || !noteIds.has(childNoteId)) {
             continue;
+        }
+        
+        // Additional check: ensure both parent and child are visible to current user
+        if (userId) {
+            const parentNote = becca.getNote(parentNoteId);
+            const childNote = becca.getNote(childNoteId);
+            
+            if (!parentNote || !childNote) continue;
+            if (!isNoteVisibleForUser(parentNote, userId) || !isNoteVisibleForUser(childNote, userId)) {
+                continue; // Skip relationships involving other users' notes
+            }
         }
 
         links.push({
@@ -341,22 +411,32 @@ export function findExcerpts(sourceNote: BNote, referencedNoteId: string) {
     return excerpts;
 }
 
-function getFilteredBacklinks(note: BNote): BAttribute[] {
-    return (
-        note
-            .getTargetRelations()
-            // search notes have "ancestor" relations which are not interesting
-            .filter((relation) => !!relation.getNote() && relation.getNote().type !== "search")
-    );
+function getFilteredBacklinks(note: BNote, userId: string | null): BAttribute[] {
+    let backlinks = note
+        .getTargetRelations()
+        // search notes have "ancestor" relations which are not interesting
+        .filter((relation) => !!relation.getNote() && relation.getNote().type !== "search");
+    
+    // Apply user isolation filter in multi-user mode
+    if (userId) {
+        backlinks = backlinks.filter((backlink) => {
+            const sourceNote = backlink.getNote();
+            if (!sourceNote) return false;
+            return isNoteVisibleForUser(sourceNote, userId);
+        });
+    }
+    
+    return backlinks;
 }
 
 function getBacklinks(req: Request<{ noteId: string }>): BacklinksResponse {
     const { noteId } = req.params;
     const note = becca.getNoteOrThrow(noteId);
+    const userId = getCurrentUserId();
 
     let backlinksWithExcerptCount = 0;
 
-    return getFilteredBacklinks(note).map((backlink) => {
+    return getFilteredBacklinks(note, userId).map((backlink) => {
         const sourceNote = backlink.note;
 
         if (sourceNote.type !== "text" || backlinksWithExcerptCount > 50) {
@@ -380,9 +460,10 @@ function getBacklinkCount(req: Request<{ noteId: string }>): BacklinkCountRespon
     const { noteId } = req.params;
 
     const note = becca.getNoteOrThrow(noteId);
+    const userId = getCurrentUserId();
 
     return {
-        count: getFilteredBacklinks(note).length
+        count: getFilteredBacklinks(note, userId).length
     } satisfies BacklinkCountResponse;
 }
 

@@ -42,7 +42,10 @@ CREATE TABLE IF NOT EXISTS "notes" (
                                        `dateModified`	TEXT NOT NULL,
                                        `utcDateCreated`	TEXT NOT NULL,
                                        `utcDateModified`	TEXT NOT NULL,
+                                       `userId` TEXT DEFAULT NULL,
                                        PRIMARY KEY(`noteId`));
+
+CREATE INDEX IF NOT EXISTS IDX_notes_userId ON notes (userId);
 CREATE TABLE IF NOT EXISTS "revisions" (`revisionId`	TEXT NOT NULL PRIMARY KEY,
                                              `noteId`	TEXT NOT NULL,
                                              type TEXT DEFAULT '' NOT NULL,
@@ -62,8 +65,11 @@ CREATE TABLE IF NOT EXISTS "options"
     name TEXT not null PRIMARY KEY,
     value TEXT not null,
     isSynced INTEGER default 0 not null,
-    utcDateModified TEXT NOT NULL
+    utcDateModified TEXT NOT NULL,
+    userId TEXT DEFAULT NULL
 );
+
+CREATE INDEX IF NOT EXISTS IDX_options_userId ON options (userId);
 CREATE TABLE IF NOT EXISTS "attributes"
 (
     attributeId      TEXT not null primary key,

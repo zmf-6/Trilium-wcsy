@@ -31,42 +31,18 @@
         <% } else { %>
             <form action="login" method="POST">
                 <div class="form-group">
-                    <label for="password"><%= t("login.password") %></label>
+                    <label for="userId">用户ID</label>
                     <div class="controls">
-                        <input id="password" name="password" placeholder="" class="form-control" type="password" autocomplete="current-password" autofocus>
+                        <input id="userId" name="userId" placeholder="请输入您的用户ID" class="form-control" type="text" autofocus autocomplete="username">
                     </div>
                 </div>
-                <% if( totpEnabled ) { %>
-                    <div class="form-group">
-                        <label for="totpToken">TOTP Token</label>
-                        <div class="controls">
-                            <input id="totpToken" name="totpToken" placeholder="" class="form-control" type="text" autocomplete="one-time-code" required />
-                        </div>
-                    </div>
-                <% } %>
 
                 <% if ( wrongPassword ) { %>
                     <div class="alert alert-warning">
                         <%= t("login.incorrect-password") %>
                     </div>
                 <% } %>
-                <% if ( totpEnabled ) { %>
-                    <% if( wrongTotp ) { %>
-                        <div class="alert alert-warning">
-                            <%= t("login.incorrect-totp") %>
-                        </div>
-                    <% } %>
-                <% } %>
-                    
 
-                <div class="form-group">
-                    <div class="checkbox">
-                        <label class="tn-checkbox">
-                            <input id="remember-me" name="rememberMe" value="1" type="checkbox">
-                            <%= t("login.remember-me") %>
-                        </label>
-                    </div>
-                </div>
                 <div class="form-group">
                     <button class="btn btn-success"><%= t("login.button") %></button>
                 </div>

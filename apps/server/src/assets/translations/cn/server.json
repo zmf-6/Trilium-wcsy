@@ -109,9 +109,9 @@
   },
   "login": {
     "title": "登录",
-    "heading": "Trilium 登录",
+    "heading": "知宇笔记系统",
     "incorrect-totp": "TOTP 不正确，请重试。",
-    "incorrect-password": "密码不正确，请重试。",
+    "incorrect-password": "用户ID错误，请重试。",
     "password": "密码",
     "remember-me": "记住我",
     "button": "登录",

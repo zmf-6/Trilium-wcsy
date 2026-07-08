@@ -33,9 +33,11 @@ interface MetaFile {
 
 interface ImportZipOpts {
     preserveIds?: boolean;
+    userId?: string | null;  // Optional userId to assign to all imported notes
 }
 
 async function importZip(taskContext: TaskContext<"importNotes">, fileBuffer: Uint8Array, importRootNote: BNote, opts?: ImportZipOpts): Promise<BNote> {
+    const targetUserId = opts?.userId ?? null;  // Get userId from options
     /** maps from original noteId (in ZIP file) to newly generated noteId */
     const noteIdMap: Record<string, string> = {};
     /** type maps from original attachmentId (in ZIP file) to newly generated attachmentId */
@@ -267,7 +269,8 @@ async function importZip(taskContext: TaskContext<"importNotes">, fileBuffer: Ui
             prefix: noteMeta?.prefix || "",
             isExpanded: !!noteMeta?.isExpanded,
             notePosition: noteMeta && firstNote ? noteMeta.notePosition : undefined,
-            isProtected: importRootNote.isProtected && protectedSessionService.isProtectedSessionAvailable()
+            isProtected: importRootNote.isProtected && protectedSessionService.isProtectedSessionAvailable(),
+            userId: targetUserId  // Assign userId if provided
         });
 
         createdNoteIds.add(note.noteId);
@@ -626,7 +629,8 @@ async function importZip(taskContext: TaskContext<"importNotes">, fileBuffer: Ui
                 // root notePosition should be ignored since it relates to the original document
                 // now import root should be placed after existing notes into new parent
                 notePosition: noteMeta && firstNote ? noteMeta.notePosition : undefined,
-                isProtected
+                isProtected,
+                userId: targetUserId  // Assign userId if provided
             }));
 
             createdNoteIds.add(note.noteId);

@@ -1,18 +1,20 @@
 import type BNote from "../becca/entities/bnote.js";
 
 import attributeService from "./attributes.js";
+import becca from "../becca/becca.js";
 import cloningService from "./cloning.js";
 import { dayjs, Dayjs, getFirstDayOfWeek1, getWeekInfo, WeekSettings } from "@triliumnext/commons";
+import { getCurrentUserId } from "./user_context.js";
+import { getLog } from "./log.js";
 import hoistedNoteService from "./hoisted_note.js";
 import noteService from "./notes.js";
 import optionService from "./options.js";
 import protectedSessionService from "./protected_session.js";
-import searchContext from "../services/search/search_context.js";
-import searchService from "../services/search/services/search.js";
+import searchContext from "./search/search_context.js";
+import searchService from "./search/services/search.js";
 import { getSql } from "./sql/index.js";
 import { t } from "i18next";
 import { ordinal } from "./i18n.js";
-
 const CALENDAR_ROOT_LABEL = "calendarRoot";
 const YEAR_LABEL = "yearNote";
 const QUARTER_LABEL = "quarterNote";
@@ -138,42 +140,127 @@ function createNote(parentNote: BNote, noteTitle: string) {
         content: "",
         isProtected: parentNote.isProtected &&
          protectedSessionService.isProtectedSessionAvailable(),
-        type: "text"
+        type: "text",
+        userId: (parentNote as any).userId || null  // Inherit userId from parent
     }).note;
 }
 
 function getRootCalendarNote(): BNote {
-    let rootNote;
+    const currentUserId = getCurrentUserId();
+    
+    getLog().info(`[CALENDAR] ===== START: Looking for calendar for user=${currentUserId || 'anonymous'} =====`);
 
-    const workspaceNote = hoistedNoteService.getWorkspaceNote();
-
-    if (!workspaceNote || !workspaceNote.isRoot()) {
-        rootNote = searchService.findFirstNoteWithQuery(
-            "#workspaceCalendarRoot", new searchContext({ ignoreHoistedNote: false })
-        );
-    }
-
-    if (!rootNote) {
-        rootNote = attributeService.getNoteWithLabel(CALENDAR_ROOT_LABEL);
-    }
-
-    if (!rootNote) {
-        getSql().transactional(() => {
-            rootNote = noteService.createNewNote({
-                parentNoteId: "root",
-                title: "Calendar",
-                target: "into",
-                isProtected: false,
-                type: "text",
-                content: ""
-            }).note;
-
-            attributeService.createLabel(rootNote.noteId, CALENDAR_ROOT_LABEL);
-            attributeService.createLabel(rootNote.noteId, "sorted");
+    // Method 1: Find by #calendarRoot label AND userId
+    const allCalendars = attributeService.getNotesWithLabel("label", CALENDAR_ROOT_LABEL);
+    getLog().info(`[CALENDAR] Method 1: Found ${allCalendars.length} notes with #calendarRoot label`);
+    
+    if (allCalendars.length > 0) {
+        allCalendars.forEach((cal, idx) => {
+            getLog().info(`[CALENDAR]   [${idx}] noteId=${cal.noteId}, title='${cal.title}', userId=${cal.userId}`);
         });
+
+        if (currentUserId) {
+            const userCalendar = allCalendars.find(cal => cal.userId === currentUserId);
+            
+            if (userCalendar) {
+                getLog().info(`[CALENDAR] ✅ SUCCESS (Method 1): Found user's calendar (${userCalendar.noteId}, '${userCalendar.title}')`);
+                return userCalendar;
+            }
+        } else if (allCalendars.length > 0) {
+            getLog().info(`[CALENDAR] ✅ SUCCESS (Method 1): Using first available calendar (${allCalendars[0].noteId})`);
+            return allCalendars[0];
+        }
     }
 
-    return rootNote as BNote;
+    // Method 2: DIRECT TRAVERSAL of root's children - find Journal/Calendar by title + userId (MOST RELIABLE!)
+    if (currentUserId) {
+        getLog().info(`[CALENDAR] Method 2: Traversing root's children to find Journal/Calendar for user=${currentUserId}`);
+        
+        try {
+            const rootNote = becca.notes["root"];
+            getLog().info(`[CALENDAR] rootNote object: ${JSON.stringify({noteId: rootNote?.noteId, title: rootNote?.title, hasChildren: !!rootNote?.children})}`);
+            
+            if (rootNote && rootNote.children) {
+                const childrenArray = Array.from(rootNote.children);  // Convert to array to ensure iteration
+                getLog().info(`[CALENDAR] Root has ${childrenArray.length} children (converted to array)`);
+                
+                for (let idx = 0; idx < childrenArray.length; idx++) {
+                    const childBranch = childrenArray[idx];
+                    getLog().info(`[CALENDAR]   Processing child[${idx}]: branch=${JSON.stringify({branchId: childBranch?.branchId, noteId: childBranch?.noteId})}`);
+                    
+                    let childNote;
+                    
+                    // Try multiple ways to access the note
+                    if (childBranch.note) {
+                        childNote = childBranch.note;
+                        getLog().info(`[CALENDAR]     ✓ Got note from childBranch.note`);
+                    } else if (childBranch.noteId && becca.notes[childBranch.noteId]) {
+                        childNote = becca.notes[childBranch.noteId];
+                        getLog().info(`[CALENDAR]     ✓ Got note from becca.notes[${childBranch.noteId}]`);
+                    } else {
+                        getLog().error(`[CALENDAR]     ✗ Cannot access note for child[${idx}]!`);
+                        continue;  // Skip this child
+                    }
+                    
+                    const isJournalOrCalendar = 
+                        childNote.title === "Journal" || 
+                        childNote.title === "Calendar";
+                    
+                    const belongsToUser = childNote.userId === currentUserId;
+                    
+                    getLog().info(`[CALENDAR]   ✅ Child[${idx}]: noteId='${childNote.noteId}', title='${childNote.title}', userId='${childNote.userId}', isJournal=${isJournalOrCalendar}, isUser=${belongsToUser}`);
+                    
+                    if (isJournalOrCalendar && belongsToUser) {
+                        getLog().info(`[CALENDAR] 🎉 SUCCESS (Method 2): Found user's ${childNote.title} (${childNote.noteId}) by direct traversal!`);
+                        
+                        // Auto-add #calendarRoot label for future fast lookups
+                        try {
+                            if (!childNote.hasLabel(CALENDAR_ROOT_LABEL)) {
+                                attributeService.createLabel(childNote.noteId, CALENDAR_ROOT_LABEL);
+                                getLog().info(`[CALENDAR] 🏷️ Auto-added #calendarRoot label to ${childNote.title}`);
+                            } else {
+                                getLog().info(`[CALENDAR] ${childNote.title} already has #calendarRoot label`);
+                            }
+                        } catch (labelErr) {
+                            getLog().error(`[CALENDAR] Failed to add label: ${labelErr.message}`);
+                        }
+                        
+                        return childNote;
+                    }
+                }
+                
+                getLog().info(`[CALENDAR] ❌ Method 2: Checked all ${childrenArray.length} children but no matching Journal/Calendar found for user=${currentUserId}`);
+            } else {
+                getLog().error(`[CALENDAR] Root note or children not accessible: rootNote=${!!rootNote}, children=${!!rootNote?.children}`);
+            }
+        } catch (e) {
+            getLog().error(`[CALENDAR] 💥 Error in Method 2: ${e.message}\n${e.stack}`);
+        }
+    }
+
+    // Method 3: Last resort - create new Journal only if absolutely nothing found
+    getLog().info(`[CALENDAR] Method 3: No existing calendar found, MUST CREATE new Journal...`);
+    
+    let newJournal;
+    getSql().transactional(() => {
+        newJournal = noteService.createNewNote({
+            parentNoteId: "root",
+            title: "Journal",
+            target: "into",
+            isProtected: false,
+            type: "text",
+            content: "",
+            userId: currentUserId
+        }).note;
+
+        attributeService.createLabel(newJournal.noteId, CALENDAR_ROOT_LABEL);
+        attributeService.createLabel(newJournal.noteId, "sorted");
+        
+        getLog().info(`[CALENDAR] ⚠️ CREATED NEW: Journal for user=${currentUserId || 'public'}, noteId=${newJournal.noteId}`);
+    });
+
+    getLog().info(`[CALENDAR] ===== END: Returning journal=${newJournal.noteId} =====`);
+    return newJournal;
 }
 
 function getYearNote(dateStr: string, _rootNote: BNote | null = null): BNote {

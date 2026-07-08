@@ -33,16 +33,23 @@ export default function InternationalizationOptions() {
 function LocalizationOptions() {
     const { uiLocales, formattingLocales: contentLocales } = useMemo<{ uiLocales: Locale[], formattingLocales: Locale[] }>(() => {
         const allLocales = getAvailableLocales();
+        
+        // 🔑 Multi-user SSO: Only allow Simplified Chinese (简体中文)
+        // Language is global setting, not isolated per user
+        const allowedLocaleIds = new Set(["cn"]);
+        
         return {
             uiLocales: allLocales.filter(locale => {
                 if (locale.contentOnly) return false;
                 if (locale.devOnly && !glob.isDev) return false;
+                if (!allowedLocaleIds.has(locale.id)) return false;  // 🔑 Only 简体中文!
                 return true;
             }),
             formattingLocales: [
                 ...allLocales.filter(locale => {
                     if (!locale.electronLocale) return false;
                     if (locale.devOnly && !glob.isDev) return false;
+                    if (!allowedLocaleIds.has(locale.id)) return false;  // 🔑 Only 简体中文!
                     return true;
                 })
             ]

@@ -12,6 +12,7 @@ import { ValidationError } from "../errors.js";
 import { getLog } from "../services/log.js";
 import protectedSessionService from "../services/protected_session.js";
 import * as cls from "./context.js";
+import { getCurrentUserId } from "./user_context.js";
 import entityChangesService from "./entity_changes.js";
 import eventService from "./events.js";
 import imageService from "./image.js";
@@ -257,7 +258,8 @@ function createNewNote(params: NoteParams): {
                 type: params.type,
                 mime: deriveMime(params.type, params.mime),
                 dateCreated: params.dateCreated,
-                utcDateCreated: params.utcDateCreated
+                utcDateCreated: params.utcDateCreated,
+                userId: params.userId || getCurrentUserId()
             }).save();
 
             // Create attributes atomically.
@@ -1224,7 +1226,8 @@ function duplicateSubtreeInner(origNote: BNote, origBranch: BBranch | null | und
             ...origNote,
             noteId: newNoteId,
             dateCreated: date_utils.localNowDateTime(),
-            utcDateCreated: date_utils.utcNowDateTime()
+            utcDateCreated: date_utils.utcNowDateTime(),
+            userId: getCurrentUserId()
         }).save();
 
         let content = origNote.getContent();

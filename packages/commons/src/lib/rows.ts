@@ -62,6 +62,7 @@ export interface OptionRow {
     /** `true` if the value should be synced across multiple instances (e.g. locale) or `false` if it should be local-only (e.g. theme). */
     isSynced: boolean;
     utcDateModified?: string;
+    userId?: string | null;
 }
 
 export interface EtapiTokenRow {
@@ -148,4 +149,3 @@ export interface NoteRow {
     utcDateModified?: string;
     content?: string | Uint8Array;
 }
-

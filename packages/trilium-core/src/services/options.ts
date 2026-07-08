@@ -10,6 +10,9 @@
  * Generally options are shared across multiple instances of the application via the sync mechanism,
  * however it is possible to have options that are local to an instance. For example, the user can select
  * a theme on a device and it will not affect other devices.
+ *
+ * Multi-user SSO support: Options are now scoped per userId. Each user gets their own set of options,
+ * with fallback to global (userId=NULL) defaults for any option not yet overridden by the user.
  */
 
 import becca from "../becca/becca.js";
@@ -17,23 +20,37 @@ import BOption from "../becca/entities/boption.js";
 import type { OptionRow } from "@triliumnext/commons";
 import type { FilterOptionsByType, OptionDefinitions, OptionMap, OptionNames } from "@triliumnext/commons";
 import { getSql } from "./sql/index.js";
+import { getCurrentUserId } from "./user_context.js";
 
 function getOptionOrNull(name: OptionNames): string | null {
-    let option;
-
+    const userId = getCurrentUserId();
+    
     if (becca.loaded) {
-        option = becca.getOption(name);
+        const option = becca.getOptionForUser(name, userId);
+        return option ? option.value : null;
     } else {
         // e.g. in initial sync becca is not loaded because DB is not initialized
         try {
-            option = getSql().getRow<OptionRow>("SELECT * FROM options WHERE name = ?", [name]);
+            let row: OptionRow | null;
+            
+            if (userId) {
+                // Try user-specific first, then fall back to global
+                row = getSql().getRow<OptionRow>("SELECT * FROM options WHERE name = ? AND userId = ?", [name, userId]);
+                if (!row) {
+                    row = getSql().getRow<OptionRow>("SELECT * FROM options WHERE name = ? AND (userId IS NULL OR userId = '')", [name]);
+                }
+            } else {
+                row = getSql().getRow<OptionRow>("SELECT * FROM options WHERE name = ?", [name]);
+            }
+            
+            return row ? row.value : null;
         } catch (e: unknown) {
             // DB is not initialized.
             return null;
         }
     }
 
-    return option ? option.value : null;
+    return null;
 }
 
 function getOption(name: OptionNames) {
@@ -73,16 +90,17 @@ function getOptionBool(name: FilterOptionsByType<boolean>): boolean {
 }
 
 function setOption<T extends OptionNames>(name: T, value: string | OptionDefinitions[T]) {
-    const option = becca.getOption(name);
+    const userId = getCurrentUserId();
+    const existingOption = userId 
+        ? becca.allOptionsList.find(opt => opt.name === name && opt.userId === userId)
+        : becca.getOption(name);
 
-    if (option) {
-        option.value = value as string;
-
-        option.save();
+    if (existingOption) {
+        existingOption.value = value as string;
+        existingOption.save();
     } else {
         createOption(name, value, false);
     }
-
 }
 
 /**
@@ -93,22 +111,57 @@ function setOption<T extends OptionNames>(name: T, value: string | OptionDefinit
  * @param isSynced `true` if the value should be synced across multiple instances (e.g. locale) or `false` if it should be local-only (e.g. theme).
  */
 function createOption<T extends OptionNames>(name: T, value: string | OptionDefinitions[T], isSynced: boolean) {
+    const userId = getCurrentUserId();
+    
     new BOption({
         name: name,
         value: value as string,
-        isSynced: isSynced
+        isSynced: isSynced,
+        userId: userId || undefined
     }).save();
 }
 
 function getOptions() {
-    return Object.values(becca.options);
+    const userId = getCurrentUserId();
+    
+    if (!userId) {
+        return Object.values(becca.options);
+    }
+    
+    // Return only options visible to current user (user-specific + global)
+    const seen = new Set<string>();
+    const result: BOption[] = [];
+    
+    for (const opt of becca.allOptionsList) {
+        if (!seen.has(opt.name)) {
+            seen.add(opt.name);
+            result.push(becca.getOptionForUser(opt.name, userId) || opt);
+        }
+    }
+    
+    return result;
 }
 
 function getOptionMap() {
+    const userId = getCurrentUserId();
     const map: Record<string, string> = {};
 
-    for (const option of Object.values(becca.options)) {
-        map[option.name] = option.value;
+    if (!userId) {
+        // No user context - return all global options
+        for (const option of Object.values(becca.options)) {
+            map[option.name] = option.value;
+        }
+    } else {
+        // User-scoped: iterate all options, prefer user-specific over global
+        const seen = new Set<string>();
+        
+        for (const option of becca.allOptionsList) {
+            if (!seen.has(option.name)) {
+                seen.add(option.name);
+                const scopedOption = becca.getOptionForUser(option.name, userId);
+                map[option.name] = scopedOption ? scopedOption.value : option.value;
+            }
+        }
     }
 
     return map as OptionMap;

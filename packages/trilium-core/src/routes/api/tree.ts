@@ -4,7 +4,197 @@ import type { Request } from "express";
 import becca from "../../becca/becca.js";
 import { NotFoundError } from "../../errors.js";
 import { getLog } from "../../services/log.js";
+import { getCurrentUserId } from "../../services/user_context.js";
 import type BNote from "../../becca/entities/bnote.js";
+
+// System note IDs that should be visible to all users regardless of userId filtering
+const SYSTEM_NOTE_IDS = new Set([
+    "root", "_hidden", "_search", "_globalNoteMap", "_sqlConsole",
+    "_llmChat", "_share", "_bulkAction", "_taskStates",
+    // Task state notes (system-managed task statuses - required for task functionality)
+    "_taskStateNone", "_taskStateDoing", "_taskStateDone", 
+    "_taskStateMaybe", "_taskStateCancelled",
+    // LaunchBar system notes - required for left sidebar menu to render
+    "_lbRoot", "_lbAvailableLaunchers", "_lbVisibleLaunchers",
+    // Other hidden subtree notes that should be visible to all users
+    "_options", "_help", "_etapiTokens", "_mobileRoot"
+]);
+
+// Parent IDs whose children should always be visible (global shared UI elements)
+const GLOBAL_SHARED_PARENT_IDS = new Set([
+    "_hidden", "_lbRoot", "_lbAvailableLaunchers", "_lbVisibleLaunchers",
+    "_options", "_help", "_mobileRoot"
+]);
+
+// Prefix patterns for system resource notes that should be globally accessible
+const SYSTEM_RESOURCE_PREFIXES = [
+    "_help_",      // Help documentation pages
+    "_template_"   // System templates (calendar, table, kanban, etc.)
+];
+
+// System template titles that should be globally accessible to all users
+const SYSTEM_TEMPLATE_TITLES = new Set([
+    // Code/Content templates
+    "Java", "Code blocks", "Math", "Tags", "Mermaid",
+    // UI components
+    "Frontend script", "Widget", "Relation map", 
+    "Note info", "Note listing", "Search",
+    // Chart/Diagram templates (chart.js, Flow, Pie, etc.)
+    "Flow", "Pie", "chart.js",
+    // Book and content templates
+    "Book template",
+    // Image resources (system images)
+    // Note: Images with userId=null should generally be accessible as they're assets
+]);
+
+// User-specific journal/calendar root note patterns (unified "Journal" naming)
+const USER_JOURNAL_PATTERNS = [
+    /^Journal$/i,                   // Matches unified "Journal" for all users
+    /^\d{4}$/i,                    // Year notes (2026)
+    /^\d{2}\s*-\s*\w+$/i          // Month/Date notes (07-July, 08-Wednesday)
+];
+
+// MIME types that indicate frontend widgets/components (should be globally accessible)
+const FRONTEND_WIDGET_MIME_TYPES = [
+    "application/javascript;env=frontend",  // Frontend widgets/scripts
+    "application/javascript",               // Generic JavaScript notes
+];
+
+// Image MIME types - images with userId=null should be globally accessible as system assets
+const IMAGE_MIME_TYPES = [
+    "image/jpeg",
+    "image/png",
+    "image/gif",
+    "image/svg+xml",
+    "image/webp"
+];
+
+// Note types that are typically UI components/widgets
+const WIDGET_NOTE_TYPES = [
+    "code",        // Code notes (often used for widgets)
+    "render",      // Render notes (custom renderers)
+    "javascript"   // JavaScript execution notes
+];
+
+function isNoteVisibleForUser(note: BNote, userId: string | null): boolean {
+    if (!userId) return true;
+
+    // Complete isolation mode: only system white-listed notes are visible to all users
+    // All other notes MUST belong to the current user to be visible
+
+    // 1. Check system note ID white-list
+    if (SYSTEM_NOTE_IDS.has(note.noteId)) {
+        return true;
+    }
+
+    // 2. Check for system resource prefixes (_help_*, _template_*)
+    const isSystemResource = SYSTEM_RESOURCE_PREFIXES.some(prefix => note.noteId.startsWith(prefix));
+    if (isSystemResource) {
+        getLog().info(`[ISOLATION-ALLOWED] System resource '${note.noteId}' matched prefix`);
+        return true;
+    }
+
+    // 2.5 Check for system template titles (Java, Code blocks, Math, Tags, etc.)
+    if (SYSTEM_TEMPLATE_TITLES.has(note.title)) {
+        getLog().info(`[ISOLATION-ALLOWED] System template '${note.noteId}' (${note.title}) - globally accessible`);
+        return true;
+    }
+
+    // 3. Check for frontend widgets/components (UI elements that need global access)
+    const isFrontendWidget = FRONTEND_WIDGET_MIME_TYPES.some(mime => note.mime === mime || note.mime?.startsWith(mime));
+    const isWidgetType = WIDGET_NOTE_TYPES.includes(note.type);
+
+    if (isFrontendWidget || isWidgetType) {
+        getLog().info(`[ISOLATION-ALLOWED] Frontend widget '${note.noteId}' (${note.title}) type=${note.type} mime=${note.mime}`);
+        return true;
+    }
+
+    // 3.5 Check for image resources - images with userId=null should be globally accessible
+    const isImage = IMAGE_MIME_TYPES.some(mime => note.mime === mime || note.mime?.startsWith("image/"));
+    if (isImage) {
+        getLog().info(`[ISOLATION-ALLOWED] Image resource '${note.noteId}' (${note.title}) mime=${note.mime} - globally accessible`);
+        return true;
+    }
+
+    // 4. Check for journal/calendar notes - STRICT ISOLATION in multi-user mode
+    const isJournalNote = USER_JOURNAL_PATTERNS.some(pattern => pattern.test(note.title));
+    if (isJournalNote) {
+        const noteUserId = (note as any).userId;
+        
+        const isUnifiedJournalRoot = note.title.toLowerCase() === 'journal';
+        const isDateRelatedNote = !isUnifiedJournalRoot; // Year (2026), Month (07-July), Date (08-Wednesday)
+        
+        if (isUnifiedJournalRoot) {
+            // Journal ROOT note: STRICT USER ISOLATION (NOT public!)
+            // Each user has their own Journal/Calendar from demo.zip import
+            if (noteUserId === userId) {
+                getLog().info(`[ISOLATION-ALLOWED] ✅ User's own Journal '${note.noteId}' for user=${userId}`);
+                return true;
+            } else if (!noteUserId) {
+                // Legacy Journal without userId - block for safety
+                getLog().info(`[ISOLATION-BLOCKED] ❌ Legacy Journal '${note.noteId}' without userId for user=${userId}`);
+                return false;
+            } else {
+                // Other user's Journal - block!
+                getLog().info(`[ISOLATION-BLOCKED] ❌ Other user's Journal '${note.noteId}' userId=${noteUserId} != ${userId}`);
+                return false;
+            }
+        } else if (isDateRelatedNote) {
+            // Year/Month/Date notes: STRICT USER ISOLATION
+            if (noteUserId === userId) {
+                getLog().info(`[ISOLATION-ALLOWED] ✅ Date note '${note.noteId}' (${note.title}) belongs to user=${userId}`);
+                return true;
+            } else if (!noteUserId) {
+                getLog().info(`[ISOLATION-BLOCKED] ❌ Legacy date note '${note.noteId}' (${note.title}) without userId for user=${userId}`);
+                return false;
+            } else {
+                getLog().info(`[ISOLATION-BLOCKED] ❌ Other user's date note '${note.noteId}' (${note.title}) userId=${noteUserId} != ${userId}`);
+                return false;
+            }
+        }
+        
+        return false;
+    }
+
+    const noteUserId = (note as any).userId;
+
+    getLog().info(`[ISOLATION] noteId=${note.noteId}, title=${note.title}, noteUserId=${noteUserId}, currentUser=${userId}`);
+
+    // 5. User isolation logic for ALL notes (including Miscellaneous, Templates):
+    // - userId === currentUser → ALLOWED (user's own note)
+    // - userId === null → BLOCKED (should not happen after proper import, treat as error)
+    // - userId !== null && userId !== currentUser → BLOCKED (other user's private note)
+    
+    if (noteUserId === null || noteUserId === undefined) {
+        // Note without userId - this indicates a problem with import logic
+        // In proper multi-user setup, ALL user notes should have userId assigned
+        // Block these to avoid accidental data leakage
+        getLog().info(`[ISOLATION-BLOCKED] ❌ Note without userId '${note.noteId}' (${note.title}) - possible import issue, blocking for user=${userId}`);
+        return false;
+    }
+    
+    if (noteUserId !== userId) {
+        // This note belongs to another specific user - block it
+        getLog().info(`[ISOLATION-BLOCKED] ❌ Private note '${note.noteId}' (${note.title}) belongs to user=${noteUserId}, not ${userId}`);
+        return false;
+    }
+
+    // Note belongs to current user
+    getLog().info(`[ISOLATION-ALLOWED] ✅ User's own note '${note.noteId}' (${note.title}) for user=${userId}`);
+    return true;
+}
+
+function isChildNoteVisibleForUser(childNote: BNote, parentNote: BNote, userId: string | null): boolean {
+    if (!userId) return true;
+
+    // If this is a child of a global shared parent (e.g., launcher under _lbVisibleLaunchers),
+    // it should always be visible regardless of userId
+    if (GLOBAL_SHARED_PARENT_IDS.has(parentNote.noteId)) {
+        return true;
+    }
+
+    return isNoteVisibleForUser(childNote, userId);
+}
 
 function getNotesAndBranchesAndAttributes(_noteIds: string[] | Set<string>) {
     const noteIds = new Set(_noteIds);
@@ -169,6 +359,14 @@ function getNotesAndBranchesAndAttributes(_noteIds: string[] | Set<string>) {
  */
 function getTree(req: Request) {
     const subTreeNoteId = typeof req.query.subTreeNoteId === "string" ? req.query.subTreeNoteId : "root";
+
+    // Complete isolation mode enabled
+    const DISABLE_ALL_FILTERING = false;
+
+    const userId = getCurrentUserId();
+
+    getLog().info(`[TREE] getTree called: subTreeNoteId=${subTreeNoteId}, userId=${userId}, filteringEnabled=${!!userId && !DISABLE_ALL_FILTERING}`);
+
     const collectedNoteIds = new Set<string>([subTreeNoteId]);
 
     function collect(parentNote: BNote) {
@@ -178,6 +376,14 @@ function getTree(req: Request) {
         }
 
         for (const childNote of parentNote.children) {
+            // Use isChildNoteVisibleForUser to respect GLOBAL_SHARED_PARENT_IDS for system UI elements
+            const isVisible = !userId || DISABLE_ALL_FILTERING || isChildNoteVisibleForUser(childNote, parentNote, userId);
+
+            if (!isVisible) {
+                getLog().info(`[TREE] FILTERED child '${childNote.noteId}' (${childNote.title}) userId=${(childNote as any).userId}, parent='${parentNote.noteId}' from user=${userId}`);
+                continue;
+            }
+
             collectedNoteIds.add(childNote.noteId);
 
             const childBranch = becca.getBranchFromChildAndParent(childNote.noteId, parentNote.noteId);
@@ -198,7 +404,122 @@ function getTree(req: Request) {
 }
 
 function load(req: Request) {
-    return getNotesAndBranchesAndAttributes(req.body.noteIds);
+    // Complete isolation mode enabled
+    const DISABLE_ALL_FILTERING = false;
+
+    const userId = getCurrentUserId();
+    getLog().info(`[ISOLATION-LOAD] called with userId=${userId}, noteCount=${req.body.noteIds?.length}`);
+    const noteIds = req.body.noteIds as string[];
+
+    if (userId && !DISABLE_ALL_FILTERING) {
+        const filteredNoteIds = noteIds.filter(noteId => {
+            const note = becca.notes[noteId];
+            if (!note) return false;
+
+            // 1. Check system white-list
+            if (SYSTEM_NOTE_IDS.has(note.noteId)) {
+                getLog().info(`[ISOLATION-ALLOWED] System note '${note.noteId}'`);
+                return true;
+            }
+
+            // 2. Check system resource prefixes (_help_*, _template_*)
+            const isSystemResource = SYSTEM_RESOURCE_PREFIXES.some(prefix => note.noteId.startsWith(prefix));
+            if (isSystemResource) {
+                getLog().info(`[ISOLATION-ALLOWED] System resource '${note.noteId}' matched prefix`);
+                return true;
+            }
+
+            // 2.5 Check for system template titles (Java, Code blocks, Math, Tags, etc.)
+            if (SYSTEM_TEMPLATE_TITLES.has(note.title)) {
+                getLog().info(`[ISOLATION-LOAD-ALLOWED] System template '${note.noteId}' (${note.title}) - globally accessible`);
+                return true;
+            }
+
+            // 3. Check for frontend widgets/components (UI elements that need global access)
+            const isFrontendWidget = FRONTEND_WIDGET_MIME_TYPES.some(mime => note.mime === mime || note.mime?.startsWith(mime));
+            const isWidgetType = WIDGET_NOTE_TYPES.includes(note.type);
+
+            if (isFrontendWidget || isWidgetType) {
+                getLog().info(`[ISOLATION-ALLOWED] Frontend widget '${note.noteId}' (${note.title}) type=${note.type} mime=${note.mime}`);
+                return true;
+            }
+
+            // 3.5 Check for image resources - images with userId=null should be globally accessible
+            const isImage = IMAGE_MIME_TYPES.some(mime => note.mime === mime || note.mime?.startsWith("image/"));
+            if (isImage) {
+                getLog().info(`[ISOLATION-LOAD-ALLOWED] Image resource '${note.noteId}' (${note.title}) mime=${note.mime} - globally accessible`);
+                return true;
+            }
+
+            // 4. Check for journal/calendar notes - STRICT ISOLATION (same logic as isNoteVisibleForUser)
+            const isJournalNote = USER_JOURNAL_PATTERNS.some(pattern => pattern.test(note.title));
+            if (isJournalNote) {
+                const noteUserId = (note as any).userId;
+                
+                // Same logic as isNoteVisibleForUser - check by userId attribute
+                const isUnifiedJournalRoot = note.title.toLowerCase() === 'journal';
+                const isDateRelatedNote = !isUnifiedJournalRoot;
+                
+                if (isUnifiedJournalRoot) {
+                    // Journal ROOT note: STRICT USER ISOLATION (NOT public!)
+                    if (noteUserId === userId) {
+                        getLog().info(`[ISOLATION-LOAD-ALLOWED] ✅ User's own Journal '${note.noteId}' for user=${userId}`);
+                        return true;
+                    } else if (!noteUserId) {
+                        getLog().info(`[ISOLATION-LOAD-BLOCKED] ❌ Legacy Journal '${note.noteId}' without userId for user=${userId}`);
+                        return false;
+                    } else {
+                        getLog().info(`[ISOLATION-LOAD-BLOCKED] ❌ Other user's Journal '${note.noteId}' userId=${noteUserId} != ${userId}`);
+                        return false;
+                    }
+                } else if (isDateRelatedNote) {
+                    // Year/Month/Date notes: STRICT USER ISOLATION
+                    if (noteUserId === userId) {
+                        getLog().info(`[ISOLATION-LOAD-ALLOWED] ✅ Date note '${note.noteId}' (${note.title}) belongs to user=${userId}`);
+                        return true;
+                    } else if (!noteUserId) {
+                        getLog().info(`[ISOLATION-LOAD-BLOCKED] ❌ Legacy date note '${note.noteId}' (${note.title}) without userId for user=${userId}`);
+                        return false;
+                    } else {
+                        getLog().info(`[ISOLATION-LOAD-BLOCKED] ❌ Other user's date note '${note.noteId}' (${note.title}) userId=${noteUserId} != ${userId}`);
+                        return false;
+                    }
+                }
+                
+                return false;
+            }
+
+            // 5. Check global shared parents
+            for (const parentBranch of note.getParentBranches()) {
+                const parentNote = becca.notes[parentBranch.parentNoteId];
+                if (parentNote && GLOBAL_SHARED_PARENT_IDS.has(parentNote.noteId)) {
+                    getLog().info(`[ISOLATION-LOAD] ALLOWED system child '${note.noteId}' under parent '${parentNote.noteId}'`);
+                    return true;
+                }
+            }
+
+            // 6. Apply strict user isolation for ALL other notes (including Miscellaneous, Templates)
+            const noteUserId = (note as any).userId;
+
+            if (!noteUserId) {
+                // Note without userId - block to prevent accidental data sharing
+                getLog().info(`[ISOLATION-LOAD-BLOCKED] ❌ Note without userId '${note.noteId}' (${note.title}) for user=${userId}`);
+                return false;
+            }
+            
+            if (noteUserId !== userId) {
+                getLog().info(`[ISOLATION-LOAD-BLOCKED] ❌ Other user's note '${note.noteId}' (${note.title}) userId=${noteUserId} != currentUser=${userId}`);
+                return false;
+            }
+
+            return true;
+        });
+
+        getLog().info(`[ISOLATION-LOAD] Filtered ${noteIds.length} → ${filteredNoteIds.length} notes for user=${userId}`);
+        return getNotesAndBranchesAndAttributes(filteredNoteIds);
+    }
+
+    return getNotesAndBranchesAndAttributes(noteIds);
 }
 
 export default {
