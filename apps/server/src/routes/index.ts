@@ -23,6 +23,12 @@ export function bootstrap(req: Request, res: Response) {
         req.session.csrfInitialized = true;
     }
 
+    // 🔑 NOTE: Token consistency check moved to auth.ts (checkAuth middleware)
+    // This is because bootstrap is called via AJAX/fetch, and HTTP 302 redirects
+    // don't work reliably in iframe AJAX requests. The checkAuth middleware runs
+    // during page navigation where 302 redirects work correctly.
+    // See auth.ts for the actual token mismatch detection logic.
+
     const view = getView(req);
     const isDbInitialized = sql_init.isDbInitialized();
     const commonItems = {

@@ -87,7 +87,10 @@ export default async function buildApp() {
             crossOriginResourcePolicy: {
                 policy: resourcePolicy
             },
-            crossOriginEmbedderPolicy: false
+            crossOriginEmbedderPolicy: false,
+            // 🔑 Allow iframe embedding for multi-user SSO integration (Vite system)
+            // This is required for the Vite frontend to embed Trilium Notes via iframe
+            xFrameOptions: false  // Disable X-Frame-Options header completely to allow all iframe embeddings
         })
     );
 

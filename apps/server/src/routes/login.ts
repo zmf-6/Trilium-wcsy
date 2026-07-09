@@ -186,6 +186,7 @@ function loginPage(req: Request, res: Response) {
                     (req.session as any).ssoUserId = user.userId;
                     (req.session as any).ssoUsername = user.username;
                     req.session.loggedIn = true;
+                    (req.session as any).lastSsoToken = token;  // 🔑 Record token for future validation
                     req.session.lastAuthState = {
                         totpEnabled: false,
                         ssoEnabled: false
@@ -196,11 +197,15 @@ function loginPage(req: Request, res: Response) {
                         getLog().info(`[LOGIN] Waiting for user data initialization to complete...`);
                         await initializeUserDataForUser(user.userId);
                         getLog().info(`[LOGIN] ✅ User data ready, redirecting to main page...`);
-                        
-                        res.redirect('.');
+
+                        // 🔑 FIX: Preserve token in redirect URL so bootstrap can validate it
+                        const redirectUrl = '/?' + (token ? `token=${encodeURIComponent(token)}` : '');
+                        getLog().info(`[LOGIN] 🔄 Redirecting to: ${redirectUrl}`);
+                        res.redirect(redirectUrl);
                     } catch (err: any) {
                         getLog().error(`[LOGIN] ⚠️ User data init failed but allowing login: ${err.message}`);
-                        res.redirect('.');
+                        const fallbackUrl = '/?' + (token ? `token=${encodeURIComponent(token)}` : '');
+                        res.redirect(fallbackUrl);
                     }
                 });
                 return;
@@ -236,7 +241,7 @@ function loginPage(req: Request, res: Response) {
         return;
     }
 
-    // No token or userId - show login form
+    // No token or userId - show login form (token already declared at line 177)
     res.render('login', {
         wrongPassword: false,
         totpEnabled: false,
@@ -246,7 +251,8 @@ function loginPage(req: Request, res: Response) {
         assetPath,
         assetPathFragment: assetUrlFragment,
         appPath,
-        currentLocale: i18n.getCurrentLocale()
+        currentLocale: i18n.getCurrentLocale(),
+        token: token || null  // 🔑 Pass token to template (null if not present) - reuse existing variable
     });
 }
 
@@ -344,6 +350,7 @@ async function login(req: Request, res: Response) {
 function sendLoginError(req: Request, res: Response) {
     getLog().info(`WARNING: Invalid login attempt from ${req.ip}, rejecting.`);
 
+    const errorToken = req.query.token as string;  // 🔑 Get token for loading overlay on error
     res.status(401).render('login', {
         wrongPassword: true,
         totpEnabled: false,
@@ -351,7 +358,8 @@ function sendLoginError(req: Request, res: Response) {
         assetPath,
         assetPathFragment: assetUrlFragment,
         appPath,
-        currentLocale: i18n.getCurrentLocale()
+        currentLocale: i18n.getCurrentLocale(),
+        token: errorToken || null  // 🔑 Pass token to template (null if not present)
     });
 }
 
@@ -361,9 +369,9 @@ function logout(req: Request, res: Response) {
 
         if (openID.isOpenIDEnabled() && openIDEncryption.isSubjectIdentifierSaved()) {
             void res.oidc.logout({ returnTo: '/' });
+        } else {
+            res.redirect('login');
         }
-
-        res.redirect('login');
     });
 }
 

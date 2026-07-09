@@ -42,11 +42,40 @@ function checkAuth(req: Request, res: Response, next: NextFunction) {
                 return;
             }
         }
-        res.redirect(hasRedirectBareDomain ? "share" : "login");
+
+        // 🔑 FIX: Preserve token parameter when redirecting to login page for SSO iframe embedding
+        // This ensures JWT token is not lost during authentication redirect
+        const token = req.query.token as string;
+        const userIdParam = req.query.userId as string;
+
+        let redirectUrl = hasRedirectBareDomain ? "share" : "login";
+
+        // Append token or userId to redirect URL to preserve SSO credentials
+        if (token) {
+            redirectUrl += `?token=${encodeURIComponent(token)}`;
+            getLog().info(`[AUTH] Redirecting to login with preserved token for SSO`);
+        } else if (userIdParam) {
+            redirectUrl += `?userId=${encodeURIComponent(userIdParam)}`;
+            getLog().info(`[AUTH] Redirecting to login with preserved userId for SSO`);
+        }
+
+        res.redirect(redirectUrl);
     } else if (currentTotpStatus !== lastAuthState.totpEnabled || currentSsoStatus !== lastAuthState.ssoEnabled) {
         req.session.destroy((err) => {
             if (err) console.error('Error destroying session:', err);
-            res.redirect('login');
+
+            // 🔑 Preserve token parameter on session destroy redirect
+            const token = req.query.token as string;
+            const userIdParam = req.query.userId as string;
+            let loginUrl = 'login';
+
+            if (token) {
+                loginUrl += `?token=${encodeURIComponent(token)}`;
+            } else if (userIdParam) {
+                loginUrl += `?userId=${encodeURIComponent(userIdParam)}`;
+            }
+
+            res.redirect(loginUrl);
         });
         return;
     } else if (currentSsoStatus) {
@@ -54,9 +83,53 @@ function checkAuth(req: Request, res: Response, next: NextFunction) {
             next();
             return;
         }
-        res.redirect('login');
+
+        // 🔑 Preserve token parameter on SSO redirect
+        const token2 = req.query.token as string;
+        const userIdParam2 = req.query.userId as string;
+        let loginUrl2 = 'login';
+
+        if (token2) {
+            loginUrl2 += `?token=${encodeURIComponent(token2)}`;
+        } else if (userIdParam2) {
+            loginUrl2 += `?userId=${encodeURIComponent(userIdParam2)}`;
+        }
+
+        res.redirect(loginUrl2);
         return;
     } else {
+        // 🔑 NEW: Token consistency check for iframe user switching
+        // This check runs during page navigation (not AJAX), so HTTP 302 redirects work reliably
+        const currentUrlToken = req.query.token as string;
+        const sessionToken = (req.session as any)?.lastSsoToken;
+
+        if (currentUrlToken && sessionToken && currentUrlToken !== sessionToken) {
+            getLog().info(`[TOKEN-SWITCH] 🔄 Token mismatch detected in checkAuth! Forcing re-login...`);
+            getLog().info(`[TOKEN-SWITCH] URL token: ${currentUrlToken.substring(0, 20)}...`);
+            getLog().info(`[TOKEN-SWITCH] Session token: ${sessionToken.substring(0, 20)}...`);
+
+            // Destroy old session and redirect to login with new token
+            req.session.destroy((err) => {
+                if (err) {
+                    console.error('[TOKEN-SWITCH] Error destroying session:', err);
+                }
+
+                // Clear the session cookie explicitly
+                res.clearCookie('trilium.sid', {
+                    path: '/',
+                    httpOnly: true,
+                    secure: false,
+                    sameSite: 'lax'
+                });
+
+                // Redirect to login page preserving the new token
+                const loginUrl = `/login?token=${encodeURIComponent(currentUrlToken)}`;
+                getLog().info(`[TOKEN-SWITCH] 🔄 Redirecting to login page from checkAuth...`);
+                res.redirect(loginUrl);
+            });
+            return;  // Stop further processing
+        }
+
         next();
     }
 }

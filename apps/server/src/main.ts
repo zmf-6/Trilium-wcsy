@@ -3,7 +3,7 @@
  * are loaded later and will result in an empty string.
  */
 
-import { getLog, initializeCore, options, sql_init } from "@triliumnext/core";
+import { getLog, initializeCore, options, sql_init, becca, noteService, attributeService, zipImportService } from "@triliumnext/core";
 import fs from "fs";
 import { t } from "i18next";
 import path from "path";
@@ -22,6 +22,83 @@ import { RESOURCE_DIR } from "./services/resource_dir.js";
 import WebSocketMessagingProvider from "./services/ws_messaging_provider.js";
 import BetterSqlite3Provider from "./sql_provider.js";
 import NodejsZipProvider from "./zip_provider.js";
+
+/**
+ * 🔑 Startup initialization for multi-user SSO system
+ * Performs database optimizations and system setup immediately after server starts,
+ * rather than waiting for first user login.
+ */
+async function performStartupInitialization() {
+    const log = getLog();
+
+    try {
+        log.info(`[STARTUP-INIT] ===== Starting post-server initialization... =====`);
+
+        // 1️⃣ Check and create performance indexes if needed
+        const db = becca.db;
+        if (db) {
+            try {
+                // Ensure userId index exists for fast filtering
+                const indexCheck = db.prepare("SELECT name FROM sqlite_master WHERE type='index' AND name='idx_notes_userId'").get();
+                if (!indexCheck) {
+                    log.info(`[STARTUP-INIT] Creating userId performance index on notes table...`);
+                    db.exec("CREATE INDEX IF NOT EXISTS idx_notes_userId ON notes(userId)");
+                    log.info(`[STARTUP-INIT] ✅ userId index created successfully`);
+                }
+
+                // Ensure branches table also has parentId index for tree operations
+                const branchIndexCheck = db.prepare("SELECT name FROM sqlite_master WHERE type='index' AND name='idx_branches_parentNoteId'").get();
+                if (!branchIndexCheck) {
+                    log.info(`[STARTUP-INIT] Creating parentNoteId index on branches table...`);
+                    db.exec("CREATE INDEX IF NOT EXISTS idx_branches_parentNoteId ON branches(parentNoteId)");
+                    log.info(`[STARTUP-INIT] ✅ parentNoteId index created successfully`);
+                }
+
+                // Optimize database with ANALYZE for better query planning
+                log.info(`[STARTUP-INIT] Running ANALYZE for query optimization...`);
+                db.exec("ANALYZE");
+                log.info(`[STARTUP-INIT] ✅ Database analysis complete`);
+
+            } catch (dbError: any) {
+                log.error(`[STARTUP-INIT] ⚠️ Database optimization failed: ${dbError.message}`);
+            }
+        }
+
+        // 2️⃣ Verify demo.zip exists (for user initialization)
+        const demoZipPath = path.join(RESOURCE_DIR, "db", "demo.zip");
+        if (fs.existsSync(demoZipPath)) {
+            log.info(`[STARTUP-INIT] ✅ Demo archive found: ${demoZipPath}`);
+            log.info(`[STARTUP-INIT] System ready for multi-user initialization on first login`);
+        } else {
+            log.warn(`[STARTUP-INIT] ⚠️ Demo archive not found at: ${demoZipPath}`);
+            log.warn(`[STARTUP-INIT] User initialization may fail without demo.zip`);
+        }
+
+        // 3️⃣ Pre-warm becca cache with essential system notes
+        try {
+            const rootNote = becca.getNote("root");
+            if (rootNote) {
+                log.info(`[STARTUP-INIT] ✅ Root note loaded into cache: ${rootNote.noteId}`);
+
+                // Count total notes in system (for monitoring)
+                const totalNotes = Object.keys(becca.notes).length;
+                log.info(`[STARTUP-INIT] 📊 Total notes in cache: ${totalNotes}`);
+            }
+        } catch (cacheError: any) {
+            log.error(`[STARTUP-INIT] ⚠️ Cache pre-warming failed: ${cacheError.message}`);
+        }
+
+        // 4️⃣ Log system status summary
+        const uptime = process.uptime();
+        log.info(`[STARTUP-INIT] ===== Initialization completed in ${(uptime).toFixed(2)}s =====`);
+        log.info(`[STARTUP-INIT] 🚀 System is ready for SSO iframe embedding`);
+        log.info(`[STARTUP-INIT] 💡 Users will be auto-initialized on first JWT login`);
+
+    } catch (error: any) {
+        log.error(`[STARTUP-INIT] ❌ Startup initialization failed: ${error.message}`);
+        log.error(error.stack);
+    }
+}
 
 async function startApplication() {
     const config = (await import("./services/config.js")).default;
@@ -94,6 +171,10 @@ async function startApplication() {
     if (!sql_init.isDbInitialized()) {
         getLog().banner(t("sql_init.db_not_initialized_server", { port }));
     }
+
+    // 🔑 Perform post-startup initialization for multi-user SSO system
+    // This runs immediately after server is ready, before any user connects
+    await performStartupInitialization();
 }
 
 startApplication().catch((err) => {

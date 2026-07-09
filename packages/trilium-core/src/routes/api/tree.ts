@@ -7,6 +7,17 @@ import { getLog } from "../../services/log.js";
 import { getCurrentUserId } from "../../services/user_context.js";
 import type BNote from "../../becca/entities/bnote.js";
 
+// 🔑 Performance optimization: Control isolation logging level
+// Set to 'debug' for detailed logs (development), 'error' for minimal logs (production)
+const ISOLATION_LOG_LEVEL = (process.env.ISOLATION_LOG_LEVEL || 'error').toLowerCase();
+const ISOLATION_DEBUG_ENABLED = ISOLATION_LOG_LEVEL === 'debug' || ISOLATION_LOG_LEVEL === 'verbose';
+
+function isolationLog(message: string) {
+    if (ISOLATION_DEBUG_ENABLED) {
+        getLog().info(message);
+    }
+}
+
 // System note IDs that should be visible to all users regardless of userId filtering
 const SYSTEM_NOTE_IDS = new Set([
     "root", "_hidden", "_search", "_globalNoteMap", "_sqlConsole",
@@ -90,13 +101,13 @@ function isNoteVisibleForUser(note: BNote, userId: string | null): boolean {
     // 2. Check for system resource prefixes (_help_*, _template_*)
     const isSystemResource = SYSTEM_RESOURCE_PREFIXES.some(prefix => note.noteId.startsWith(prefix));
     if (isSystemResource) {
-        getLog().info(`[ISOLATION-ALLOWED] System resource '${note.noteId}' matched prefix`);
+        isolationLog(`[ISOLATION-ALLOWED] System resource '${note.noteId}' matched prefix`);
         return true;
     }
 
     // 2.5 Check for system template titles (Java, Code blocks, Math, Tags, etc.)
     if (SYSTEM_TEMPLATE_TITLES.has(note.title)) {
-        getLog().info(`[ISOLATION-ALLOWED] System template '${note.noteId}' (${note.title}) - globally accessible`);
+        isolationLog(`[ISOLATION-ALLOWED] System template '${note.noteId}' (${note.title}) - globally accessible`);
         return true;
     }
 
@@ -105,14 +116,14 @@ function isNoteVisibleForUser(note: BNote, userId: string | null): boolean {
     const isWidgetType = WIDGET_NOTE_TYPES.includes(note.type);
 
     if (isFrontendWidget || isWidgetType) {
-        getLog().info(`[ISOLATION-ALLOWED] Frontend widget '${note.noteId}' (${note.title}) type=${note.type} mime=${note.mime}`);
+        isolationLog(`[ISOLATION-ALLOWED] Frontend widget '${note.noteId}' (${note.title}) type=${note.type} mime=${note.mime}`);
         return true;
     }
 
     // 3.5 Check for image resources - images with userId=null should be globally accessible
     const isImage = IMAGE_MIME_TYPES.some(mime => note.mime === mime || note.mime?.startsWith("image/"));
     if (isImage) {
-        getLog().info(`[ISOLATION-ALLOWED] Image resource '${note.noteId}' (${note.title}) mime=${note.mime} - globally accessible`);
+        isolationLog(`[ISOLATION-ALLOWED] Image resource '${note.noteId}' (${note.title}) mime=${note.mime} - globally accessible`);
         return true;
     }
 
@@ -128,27 +139,27 @@ function isNoteVisibleForUser(note: BNote, userId: string | null): boolean {
             // Journal ROOT note: STRICT USER ISOLATION (NOT public!)
             // Each user has their own Journal/Calendar from demo.zip import
             if (noteUserId === userId) {
-                getLog().info(`[ISOLATION-ALLOWED] ✅ User's own Journal '${note.noteId}' for user=${userId}`);
+                isolationLog(`[ISOLATION-ALLOWED] ✅ User's own Journal '${note.noteId}' for user=${userId}`);
                 return true;
             } else if (!noteUserId) {
                 // Legacy Journal without userId - block for safety
-                getLog().info(`[ISOLATION-BLOCKED] ❌ Legacy Journal '${note.noteId}' without userId for user=${userId}`);
+                isolationLog(`[ISOLATION-BLOCKED] ❌ Legacy Journal '${note.noteId}' without userId for user=${userId}`);
                 return false;
             } else {
                 // Other user's Journal - block!
-                getLog().info(`[ISOLATION-BLOCKED] ❌ Other user's Journal '${note.noteId}' userId=${noteUserId} != ${userId}`);
+                isolationLog(`[ISOLATION-BLOCKED] ❌ Other user's Journal '${note.noteId}' userId=${noteUserId} != ${userId}`);
                 return false;
             }
         } else if (isDateRelatedNote) {
             // Year/Month/Date notes: STRICT USER ISOLATION
             if (noteUserId === userId) {
-                getLog().info(`[ISOLATION-ALLOWED] ✅ Date note '${note.noteId}' (${note.title}) belongs to user=${userId}`);
+                isolationLog(`[ISOLATION-ALLOWED] ✅ Date note '${note.noteId}' (${note.title}) belongs to user=${userId}`);
                 return true;
             } else if (!noteUserId) {
-                getLog().info(`[ISOLATION-BLOCKED] ❌ Legacy date note '${note.noteId}' (${note.title}) without userId for user=${userId}`);
+                isolationLog(`[ISOLATION-BLOCKED] ❌ Legacy date note '${note.noteId}' (${note.title}) without userId for user=${userId}`);
                 return false;
             } else {
-                getLog().info(`[ISOLATION-BLOCKED] ❌ Other user's date note '${note.noteId}' (${note.title}) userId=${noteUserId} != ${userId}`);
+                isolationLog(`[ISOLATION-BLOCKED] ❌ Other user's date note '${note.noteId}' (${note.title}) userId=${noteUserId} != ${userId}`);
                 return false;
             }
         }
@@ -158,29 +169,29 @@ function isNoteVisibleForUser(note: BNote, userId: string | null): boolean {
 
     const noteUserId = (note as any).userId;
 
-    getLog().info(`[ISOLATION] noteId=${note.noteId}, title=${note.title}, noteUserId=${noteUserId}, currentUser=${userId}`);
+    isolationLog(`[ISOLATION] noteId=${note.noteId}, title=${note.title}, noteUserId=${noteUserId}, currentUser=${userId}`);
 
     // 5. User isolation logic for ALL notes (including Miscellaneous, Templates):
     // - userId === currentUser → ALLOWED (user's own note)
     // - userId === null → BLOCKED (should not happen after proper import, treat as error)
     // - userId !== null && userId !== currentUser → BLOCKED (other user's private note)
-    
+
     if (noteUserId === null || noteUserId === undefined) {
         // Note without userId - this indicates a problem with import logic
         // In proper multi-user setup, ALL user notes should have userId assigned
         // Block these to avoid accidental data leakage
-        getLog().info(`[ISOLATION-BLOCKED] ❌ Note without userId '${note.noteId}' (${note.title}) - possible import issue, blocking for user=${userId}`);
+        isolationLog(`[ISOLATION-BLOCKED] ❌ Note without userId '${note.noteId}' (${note.title}) - possible import issue, blocking for user=${userId}`);
         return false;
     }
-    
+
     if (noteUserId !== userId) {
         // This note belongs to another specific user - block it
-        getLog().info(`[ISOLATION-BLOCKED] ❌ Private note '${note.noteId}' (${note.title}) belongs to user=${noteUserId}, not ${userId}`);
+        isolationLog(`[ISOLATION-BLOCKED] ❌ Private note '${note.noteId}' (${note.title}) belongs to user=${noteUserId}, not ${userId}`);
         return false;
     }
 
     // Note belongs to current user
-    getLog().info(`[ISOLATION-ALLOWED] ✅ User's own note '${note.noteId}' (${note.title}) for user=${userId}`);
+    isolationLog(`[ISOLATION-ALLOWED] ✅ User's own note '${note.noteId}' (${note.title}) for user=${userId}`);
     return true;
 }
 
@@ -365,7 +376,7 @@ function getTree(req: Request) {
 
     const userId = getCurrentUserId();
 
-    getLog().info(`[TREE] getTree called: subTreeNoteId=${subTreeNoteId}, userId=${userId}, filteringEnabled=${!!userId && !DISABLE_ALL_FILTERING}`);
+    isolationLog(`[TREE] getTree called: subTreeNoteId=${subTreeNoteId}, userId=${userId}, filteringEnabled=${!!userId && !DISABLE_ALL_FILTERING}`);
 
     const collectedNoteIds = new Set<string>([subTreeNoteId]);
 
@@ -380,7 +391,7 @@ function getTree(req: Request) {
             const isVisible = !userId || DISABLE_ALL_FILTERING || isChildNoteVisibleForUser(childNote, parentNote, userId);
 
             if (!isVisible) {
-                getLog().info(`[TREE] FILTERED child '${childNote.noteId}' (${childNote.title}) userId=${(childNote as any).userId}, parent='${parentNote.noteId}' from user=${userId}`);
+                isolationLog(`[TREE] FILTERED child '${childNote.noteId}' (${childNote.title}) userId=${(childNote as any).userId}, parent='${parentNote.noteId}' from user=${userId}`);
                 continue;
             }
 
@@ -408,7 +419,7 @@ function load(req: Request) {
     const DISABLE_ALL_FILTERING = false;
 
     const userId = getCurrentUserId();
-    getLog().info(`[ISOLATION-LOAD] called with userId=${userId}, noteCount=${req.body.noteIds?.length}`);
+    isolationLog(`[ISOLATION-LOAD] called with userId=${userId}, noteCount=${req.body.noteIds?.length}`);
     const noteIds = req.body.noteIds as string[];
 
     if (userId && !DISABLE_ALL_FILTERING) {
@@ -418,20 +429,20 @@ function load(req: Request) {
 
             // 1. Check system white-list
             if (SYSTEM_NOTE_IDS.has(note.noteId)) {
-                getLog().info(`[ISOLATION-ALLOWED] System note '${note.noteId}'`);
+                isolationLog(`[ISOLATION-ALLOWED] System note '${note.noteId}'`);
                 return true;
             }
 
             // 2. Check system resource prefixes (_help_*, _template_*)
             const isSystemResource = SYSTEM_RESOURCE_PREFIXES.some(prefix => note.noteId.startsWith(prefix));
             if (isSystemResource) {
-                getLog().info(`[ISOLATION-ALLOWED] System resource '${note.noteId}' matched prefix`);
+                isolationLog(`[ISOLATION-ALLOWED] System resource '${note.noteId}' matched prefix`);
                 return true;
             }
 
             // 2.5 Check for system template titles (Java, Code blocks, Math, Tags, etc.)
             if (SYSTEM_TEMPLATE_TITLES.has(note.title)) {
-                getLog().info(`[ISOLATION-LOAD-ALLOWED] System template '${note.noteId}' (${note.title}) - globally accessible`);
+                isolationLog(`[ISOLATION-LOAD-ALLOWED] System template '${note.noteId}' (${note.title}) - globally accessible`);
                 return true;
             }
 
@@ -440,14 +451,14 @@ function load(req: Request) {
             const isWidgetType = WIDGET_NOTE_TYPES.includes(note.type);
 
             if (isFrontendWidget || isWidgetType) {
-                getLog().info(`[ISOLATION-ALLOWED] Frontend widget '${note.noteId}' (${note.title}) type=${note.type} mime=${note.mime}`);
+                isolationLog(`[ISOLATION-ALLOWED] Frontend widget '${note.noteId}' (${note.title}) type=${note.type} mime=${note.mime}`);
                 return true;
             }
 
             // 3.5 Check for image resources - images with userId=null should be globally accessible
             const isImage = IMAGE_MIME_TYPES.some(mime => note.mime === mime || note.mime?.startsWith("image/"));
             if (isImage) {
-                getLog().info(`[ISOLATION-LOAD-ALLOWED] Image resource '${note.noteId}' (${note.title}) mime=${note.mime} - globally accessible`);
+                isolationLog(`[ISOLATION-LOAD-ALLOWED] Image resource '${note.noteId}' (${note.title}) mime=${note.mime} - globally accessible`);
                 return true;
             }
 
@@ -455,37 +466,37 @@ function load(req: Request) {
             const isJournalNote = USER_JOURNAL_PATTERNS.some(pattern => pattern.test(note.title));
             if (isJournalNote) {
                 const noteUserId = (note as any).userId;
-                
+
                 // Same logic as isNoteVisibleForUser - check by userId attribute
                 const isUnifiedJournalRoot = note.title.toLowerCase() === 'journal';
                 const isDateRelatedNote = !isUnifiedJournalRoot;
-                
+
                 if (isUnifiedJournalRoot) {
                     // Journal ROOT note: STRICT USER ISOLATION (NOT public!)
                     if (noteUserId === userId) {
-                        getLog().info(`[ISOLATION-LOAD-ALLOWED] ✅ User's own Journal '${note.noteId}' for user=${userId}`);
+                        isolationLog(`[ISOLATION-LOAD-ALLOWED] ✅ User's own Journal '${note.noteId}' for user=${userId}`);
                         return true;
                     } else if (!noteUserId) {
-                        getLog().info(`[ISOLATION-LOAD-BLOCKED] ❌ Legacy Journal '${note.noteId}' without userId for user=${userId}`);
+                        isolationLog(`[ISOLATION-LOAD-BLOCKED] ❌ Legacy Journal '${note.noteId}' without userId for user=${userId}`);
                         return false;
                     } else {
-                        getLog().info(`[ISOLATION-LOAD-BLOCKED] ❌ Other user's Journal '${note.noteId}' userId=${noteUserId} != ${userId}`);
+                        isolationLog(`[ISOLATION-LOAD-BLOCKED] ❌ Other user's Journal '${note.noteId}' userId=${noteUserId} != ${userId}`);
                         return false;
                     }
                 } else if (isDateRelatedNote) {
                     // Year/Month/Date notes: STRICT USER ISOLATION
                     if (noteUserId === userId) {
-                        getLog().info(`[ISOLATION-LOAD-ALLOWED] ✅ Date note '${note.noteId}' (${note.title}) belongs to user=${userId}`);
+                        isolationLog(`[ISOLATION-LOAD-ALLOWED] ✅ Date note '${note.noteId}' (${note.title}) belongs to user=${userId}`);
                         return true;
                     } else if (!noteUserId) {
-                        getLog().info(`[ISOLATION-LOAD-BLOCKED] ❌ Legacy date note '${note.noteId}' (${note.title}) without userId for user=${userId}`);
+                        isolationLog(`[ISOLATION-LOAD-BLOCKED] ❌ Legacy date note '${note.noteId}' (${note.title}) without userId for user=${userId}`);
                         return false;
                     } else {
-                        getLog().info(`[ISOLATION-LOAD-BLOCKED] ❌ Other user's date note '${note.noteId}' (${note.title}) userId=${noteUserId} != ${userId}`);
+                        isolationLog(`[ISOLATION-LOAD-BLOCKED] ❌ Other user's date note '${note.noteId}' (${note.title}) userId=${noteUserId} != ${userId}`);
                         return false;
                     }
                 }
-                
+
                 return false;
             }
 
@@ -493,7 +504,7 @@ function load(req: Request) {
             for (const parentBranch of note.getParentBranches()) {
                 const parentNote = becca.notes[parentBranch.parentNoteId];
                 if (parentNote && GLOBAL_SHARED_PARENT_IDS.has(parentNote.noteId)) {
-                    getLog().info(`[ISOLATION-LOAD] ALLOWED system child '${note.noteId}' under parent '${parentNote.noteId}'`);
+                    isolationLog(`[ISOLATION-LOAD] ALLOWED system child '${note.noteId}' under parent '${parentNote.noteId}'`);
                     return true;
                 }
             }
@@ -503,19 +514,19 @@ function load(req: Request) {
 
             if (!noteUserId) {
                 // Note without userId - block to prevent accidental data sharing
-                getLog().info(`[ISOLATION-LOAD-BLOCKED] ❌ Note without userId '${note.noteId}' (${note.title}) for user=${userId}`);
+                isolationLog(`[ISOLATION-LOAD-BLOCKED] ❌ Note without userId '${note.noteId}' (${note.title}) for user=${userId}`);
                 return false;
             }
-            
+
             if (noteUserId !== userId) {
-                getLog().info(`[ISOLATION-LOAD-BLOCKED] ❌ Other user's note '${note.noteId}' (${note.title}) userId=${noteUserId} != currentUser=${userId}`);
+                isolationLog(`[ISOLATION-LOAD-BLOCKED] ❌ Other user's note '${note.noteId}' (${note.title}) userId=${noteUserId} != currentUser=${userId}`);
                 return false;
             }
 
             return true;
         });
 
-        getLog().info(`[ISOLATION-LOAD] Filtered ${noteIds.length} → ${filteredNoteIds.length} notes for user=${userId}`);
+        isolationLog(`[ISOLATION-LOAD] Filtered ${noteIds.length} → ${filteredNoteIds.length} notes for user=${userId}`);
         return getNotesAndBranchesAndAttributes(filteredNoteIds);
     }
 

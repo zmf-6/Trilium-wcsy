@@ -7,10 +7,140 @@
         <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
         <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, viewport-fit=cover, interactive-widget=resizes-content" />
         <link rel="manifest" crossorigin="use-credentials" href="manifest.webmanifest">
-        <title>Trilium Notes</title>
+        <title>知宇笔记系统</title>
+
+        <!-- 🔑 Global Loading Overlay Styles for SSO iframe embedding -->
+        <style>
+            .global-loading-overlay {
+                position: fixed;
+                top: 0;
+                left: 0;
+                width: 100%;
+                height: 100%;
+                background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+                display: flex;
+                justify-content: center;
+                align-items: center;
+                z-index: 999999;
+                transition: opacity 0.5s ease-out;
+            }
+
+            .global-loading-overlay.fade-out {
+                opacity: 0;
+                pointer-events: none;
+            }
+
+            .global-loading-content {
+                text-align: center;
+                color: white;
+            }
+
+            .global-loading-spinner {
+                width: 70px;
+                height: 70px;
+                border: 5px solid rgba(255, 255, 255, 0.3);
+                border-top: 5px solid white;
+                border-radius: 50%;
+                animation: global-spin 1s linear infinite;
+                margin: 0 auto 25px;
+                box-shadow: 0 0 20px rgba(255, 255, 255, 0.2);
+            }
+
+            @keyframes global-spin {
+                0% { transform: rotate(0deg); }
+                100% { transform: rotate(360deg); }
+            }
+
+            .global-loading-title {
+                font-size: 24px;
+                font-weight: 400;
+                margin-bottom: 12px;
+                letter-spacing: 1px;
+                text-shadow: 0 2px 4px rgba(0,0,0,0.2);
+            }
+
+            .global-loading-text {
+                font-size: 16px;
+                opacity: 0.9;
+                font-weight: 300;
+                margin-bottom: 25px;
+            }
+
+            /* Progress bar */
+            .global-loading-progress {
+                width: 250px;
+                height: 4px;
+                background: rgba(255, 255, 255, 0.2);
+                border-radius: 2px;
+                margin: 0 auto;
+                overflow: hidden;
+                box-shadow: inset 0 1px 2px rgba(0,0,0,0.1);
+            }
+
+            .global-loading-progress-bar {
+                width: 30%;
+                height: 100%;
+                background: linear-gradient(90deg, transparent, white, transparent);
+                border-radius: 2px;
+                animation: global-progress 2s ease-in-out infinite;
+            }
+
+            @keyframes global-progress {
+                0% { transform: translateX(-100%); }
+                100% { transform: translateX(400%); }
+            }
+
+            /* Pulse animation for loading dots */
+            .global-loading-dots {
+                display: flex;
+                justify-content: center;
+                gap: 8px;
+                margin-top: 20px;
+            }
+
+            .global-loading-dot {
+                width: 8px;
+                height: 8px;
+                background: white;
+                border-radius: 50%;
+                animation: global-pulse 1.4s ease-in-out infinite;
+            }
+
+            .global-loading-dot:nth-child(1) { animation-delay: 0s; }
+            .global-loading-dot:nth-child(2) { animation-delay: 0.2s; }
+            .global-loading-dot:nth-child(3) { animation-delay: 0.4s; }
+
+            @keyframes global-pulse {
+                0%, 80%, 100% {
+                    transform: scale(0.6);
+                    opacity: 0.5;
+                }
+                40% {
+                    transform: scale(1);
+                    opacity: 1;
+                }
+            }
+        </style>
     </head>
 
     <body id="trilium-app">
+        <!-- 🔑 Global Loading Overlay - Shows during initial app load in iframe -->
+        <div class="global-loading-overlay" id="globalLoadingOverlay">
+            <div class="global-loading-content">
+                <div class="global-loading-spinner"></div>
+                <div class="global-loading-title">知宇笔记系统</div>
+                <div class="global-loading-text" id="loadingStatusText">正在加载，请稍候...</div>
+                <div class="global-loading-progress">
+                    <div class="global-loading-progress-bar"></div>
+                </div>
+                <div class="global-loading-dots">
+                    <div class="global-loading-dot"></div>
+                    <div class="global-loading-dot"></div>
+                    <div class="global-loading-dot"></div>
+                </div>
+            </div>
+        </div>
+
         <noscript>Trilium requires JavaScript to be enabled.</noscript>
 
         <div id="context-menu-cover"></div>
@@ -21,6 +151,155 @@
         <div id="background-color-tracker" style="position: absolute; visibility: hidden; color: var(--root-background); transition: color 1ms;"></div>
 
         <script src="./src/index.ts" type="module"></script>
+
+        <!-- 🔑 Global Loading Manager - Hides overlay when app is fully loaded -->
+        <script>
+            (function() {
+                const overlay = document.getElementById('globalLoadingOverlay');
+                const statusText = document.getElementById('loadingStatusText');
+                if (!overlay) return;
+
+                let hideTimeout = null;
+                let ckeditorReady = false;
+                let appLoaded = false;
+
+                // 🔑 Dynamic status text updates
+                function updateStatus(text) {
+                    if (statusText) {
+                        statusText.textContent = text;
+                    }
+                    console.log(`[GLOBAL-LOADING] Status: ${text}`);
+                }
+
+                function hideLoading() {
+                    if (hideTimeout) return; // Prevent multiple calls
+
+                    updateStatus('加载完成！');
+
+                    // Small delay to ensure rendering is complete
+                    hideTimeout = setTimeout(() => {
+                        overlay.classList.add('fade-out');
+                        setTimeout(() => {
+                            if (overlay.parentNode) {
+                                overlay.remove();
+                            }
+                        }, 500);
+                    }, 300);
+                }
+
+                // Initial status
+                updateStatus('正在连接服务器...');
+
+                // Method 1: Listen for CKEditor ready event (final indicator)
+                window.addEventListener('message', function(event) {
+                    if (event.data && event.data.type === 'ckeditor-ready' ||
+                        (typeof event.data === 'string' && event.data.includes('CKEditor state changed to ready'))) {
+                        ckeditorReady = true;
+                        updateStatus('编辑器就绪，正在渲染...');
+                        console.log('[GLOBAL-LOADING] CKEditor ready detected');
+                        if (appLoaded || document.readyState === 'complete') {
+                            setTimeout(hideLoading, 200); // Short delay after status update
+                        }
+                    }
+                });
+
+                // Method 2: Monitor DOM for main app container with progressive updates
+                let lastStatusUpdate = Date.now();
+                const observer = new MutationObserver(function(mutations) {
+                    const now = Date.now();
+
+                    // Throttle status updates to avoid flickering
+                    if (now - lastStatusUpdate < 500) return;
+
+                    const appContainer = document.querySelector('.main-content, #root, [class*="app"]');
+                    if (appContainer && appContainer.children.length > 0) {
+                        if (!appLoaded) {
+                            appLoaded = true;
+                            updateStatus('界面组件已加载...');
+                            lastStatusUpdate = now;
+                            console.log('[GLOBAL-LOADING] App DOM detected');
+
+                            // Wait a bit more for all async content to render
+                            setTimeout(() => {
+                                const hasEditor = document.querySelectorAll('.note-detail, .editor-area').length > 0;
+                                const hasTree = document.querySelector('.tree') !== null;
+
+                                if (hasEditor || hasTree) {
+                                    updateStatus(hasEditor ? '笔记内容已加载...' : '目录树已加载...');
+                                    lastStatusUpdate = Date.now();
+                                }
+
+                                if (ckeditorReady || hasEditor) {
+                                    setTimeout(hideLoading, 300);
+                                }
+                            }, 800);
+                        }
+                    }
+                });
+
+                observer.observe(document.body, {
+                    childList: true,
+                    subtree: true
+                });
+
+                // Method 3: Update status on key events
+                document.addEventListener('DOMContentLoaded', function() {
+                    updateStatus('页面框架已加载...');
+                });
+
+                // Method 4: Also check on window load
+                window.addEventListener('load', function() {
+                    updateStatus('资源加载完成，正在初始化...');
+                    console.log('[GLOBAL-LOADING] Window load event fired');
+
+                    // Wait additional time for async API calls to complete
+                    setTimeout(() => {
+                        appLoaded = true;
+                        if (!ckeditorReady) {
+                            updateStatus('即将完成...');
+                        }
+                        hideLoading();
+                    }, 1500);
+                });
+
+                // Method 5: Fallback - Hide after max timeout (safety net)
+                setTimeout(() => {
+                    console.log('[GLOBAL-LOADING] Safety timeout reached, hiding loading');
+                    updateStatus('加载超时，正在显示...');
+                    hideLoading();
+                }, 15000);
+
+                // 🔑 Method 6: Error recovery for token switching issues
+                // Detects when bootstrap returns HTML (session error) and auto-refreshes
+                let errorRecoveryAttempted = false;
+                window.addEventListener('error', function(event) {
+                    const errorMessage = event.message || '';
+                    const errorFile = event.filename || '';
+
+                    // Check for JSON parsing errors from bootstrap API
+                    if (errorMessage.includes('Unexpected token') &&
+                        errorMessage.includes('<') &&
+                        errorFile.includes('index.ts') &&
+                        !errorRecoveryAttempted) {
+
+                        errorRecoveryAttempted = true;
+                        console.error('[GLOBAL-LOADING] ❌ Bootstrap API returned HTML instead of JSON!');
+                        console.error('[GLOBAL-LOADING] This usually happens during token switching due to session timing issues');
+                        console.error('[GLOBAL-LOADING] 🔄 Auto-refreshing page to recover...');
+
+                        updateStatus('检测到会话切换问题，正在自动恢复...');
+
+                        // Force refresh the page to re-trigger login flow
+                        setTimeout(() => {
+                            window.location.reload();
+                        }, 1000);
+                    }
+                }, true);  // Use capture phase to catch errors early
+
+                // Debug logging
+                console.log('[GLOBAL-LOADING] Global loading manager initialized');
+            })();
+        </script>
 
         <!-- Required for correct loading of scripts in Electron -->
         <script>
