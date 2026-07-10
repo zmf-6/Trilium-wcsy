@@ -104,17 +104,35 @@ function checkAuth(req: Request, res: Response, next: NextFunction) {
         const sessionToken = (req.session as any)?.lastSsoToken;
 
         if (currentUrlToken && sessionToken && currentUrlToken !== sessionToken) {
+            const referer = req.headers.referer || '';
+            const isIframe = referer.length > 0 && !referer.includes(req.get('host') || '');
+            
             getLog().info(`[TOKEN-SWITCH] 🔄 Token mismatch detected in checkAuth! Forcing re-login...`);
             getLog().info(`[TOKEN-SWITCH] URL token: ${currentUrlToken.substring(0, 20)}...`);
             getLog().info(`[TOKEN-SWITCH] Session token: ${sessionToken.substring(0, 20)}...`);
+            getLog().info(`[TOKEN-SWITCH] Is iframe request: ${isIframe}`);
 
-            // Destroy old session and redirect to login with new token
+            if (isIframe) {
+                getLog().info(`[TOKEN-SWITCH] 🔧 IFRAME DETECTED - Auto-fixing token for seamless SSO login`);
+                
+                req.session.regenerate((regErr) => {
+                    if (regErr) {
+                        console.error('[TOKEN-SWITCH] Error regenerating session:', regErr);
+                    }
+                    
+                    (req.session as any).lastSsoToken = currentUrlToken;
+                    
+                    getLog().info(`[TOKEN-SWITCH] ✅ Session regenerated with new token, continuing to app...`);
+                    next();
+                });
+                return;
+            }
+
             req.session.destroy((err) => {
                 if (err) {
                     console.error('[TOKEN-SWITCH] Error destroying session:', err);
                 }
 
-                // Clear the session cookie explicitly
                 res.clearCookie('trilium.sid', {
                     path: '/',
                     httpOnly: true,
@@ -122,12 +140,11 @@ function checkAuth(req: Request, res: Response, next: NextFunction) {
                     sameSite: 'lax'
                 });
 
-                // Redirect to login page preserving the new token
                 const loginUrl = `/login?token=${encodeURIComponent(currentUrlToken)}`;
                 getLog().info(`[TOKEN-SWITCH] 🔄 Redirecting to login page from checkAuth...`);
                 res.redirect(loginUrl);
             });
-            return;  // Stop further processing
+            return;
         }
 
         next();
