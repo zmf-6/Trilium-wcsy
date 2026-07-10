@@ -115,7 +115,7 @@ async function checkAuth(req: Request, res: Response, next: NextFunction) {
             if (isIframe) {
                 getLog().info(`[TOKEN-SWITCH] 🔧 IFRAME DETECTED - Auto-fixing token for seamless SSO login`);
                 
-                const { ssoAuthService } = await import('../routes/login');
+                const ssoAuthService = (await import('../services/sso_auth')).default;
                 const user = ssoAuthService.verifySsoJwt(currentUrlToken);
                 
                 if (user && user.userId) {
