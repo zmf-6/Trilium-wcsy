@@ -428,9 +428,9 @@ function checkHiddenSubtreeRecursively(parentNoteId: string, item: HiddenSubtree
         // Missing item, add it.
         ({ note, branch } = noteService.createNewNote({
             noteId: item.id,
-            title: item.title,
-            type: item.type,
-            mime: item.mime,
+            title: item.title || item.id,
+            type: item.type || "text",
+            mime: item.mime || "text/html",
             parentNoteId,
             content: item.content ?? "",
             ignoreForbiddenParents: true
@@ -505,15 +505,19 @@ function checkHiddenSubtreeRecursively(parentNoteId: string, item: HiddenSubtree
     }
 
     const shouldRestoreNames = extraOpts.restoreNames || note.noteId.startsWith("_help") || item.id.startsWith("_lb") || item.id.startsWith("_template");
-    if (shouldRestoreNames && note.title !== item.title) {
+    if (shouldRestoreNames && item.title && note.title !== item.title) {
         note.title = item.title;
         note.save();
+    } else if (shouldRestoreNames && (!item.title || item.title === '')) {
+        log.info(`Skipping title restore for ${item.id}: title is empty or undefined in definition`);
     }
 
-    if (note.type !== item.type) {
+    if (item.type && note.type !== item.type) {
         // enforce a correct note type
         note.type = item.type;
         note.save();
+    } else if (!item.type || item.type === '') {
+        log.info(`Skipping type update for ${item.id}: type is empty or undefined in definition`);
     }
 
     if (item.mime && note.mime !== item.mime) {
