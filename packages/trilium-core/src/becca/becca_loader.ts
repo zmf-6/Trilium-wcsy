@@ -15,13 +15,37 @@ import BOption from "./entities/boption.js";
 import { getSql } from "../services/sql";
 import { getContext } from "../services/context.js";
 
+const LOAD_STRATEGY = {
+    CRITICAL_SYSTEM_NOTES: new Set([
+        "root", "_hidden", "_search", "_globalNoteMap",
+        "_sqlConsole", "_llmChat", "_share", "_bulkAction",
+        "_lbRoot", "_lbAvailableLaunchers", "_lbVisibleLaunchers",
+        "_lbMobileRoot", "_lbMobileAvailableLaunchers", "_lbMobileVisibleLaunchers",
+        "_taskStateNone", "_taskStateDoing", "_taskStateDone",
+        "_taskStateMaybe", "_taskStateCancelled", "_options",
+        "_backendLog", "_customDictionary", "_userHidden", "_taskStates", "_help"
+    ]),
+    
+    SYSTEM_PREFIXES: ["_help_", "_template_", "_lb", "_options", "_lbTpl"],
+    
+    GLOBAL_OPTION_NAMES: new Set([
+        "locale", "formattingLocale", "syncServerHost",
+        "dailyBackupEnabled", "experimentalFeatures"
+    ])
+};
+
+let currentLoadedUserId: string | null = null;
+
+export function getCurrentLoadedUserId(): string | null {
+    return currentLoadedUserId;
+}
+
 export const beccaLoaded = new Promise<void>(async (res, rej) => {
-    // We have to import async since options init requires keyboard actions which require translations.
     const { initStartupOptions } = await import("../services/options_init.js");
 
     dbReady.then(() => {
         getContext().init(() => {
-            load();
+            loadLazy();
             getSql().transactional(() => initStartupOptions());
             res();
         });
@@ -32,18 +56,13 @@ function load() {
     const start = Date.now();
     becca.reset();
 
-    // we know this is slow and the total becca load time is logged
     const sql = getSql();
     sql.disableSlowQueryLogging(() => {
-        // using a raw query and passing arrays to avoid allocating new objects,
-        // this is worth it for the becca load since it happens every run and blocks the app until finished
-
         for (const row of sql.getRawRows(/*sql*/`SELECT noteId, title, type, mime, isProtected, blobId, dateCreated, dateModified, utcDateCreated, utcDateModified, userId FROM notes WHERE isDeleted = 0`)) {
             new BNote().update(row).init();
         }
 
         const branchRows = sql.getRawRows<BranchRow>(/*sql*/`SELECT branchId, noteId, parentNoteId, prefix, notePosition, isExpanded, utcDateModified FROM branches WHERE isDeleted = 0`);
-        // in-memory sort is faster than in the DB
         branchRows.sort((a, b) => (a.notePosition || 0) - (b.notePosition || 0));
 
         for (const row of branchRows) {
@@ -71,6 +90,135 @@ function load() {
     becca.loaded = true;
 
     getLog().info(`Becca (note cache) load took ${Date.now() - start}ms`);
+}
+
+export function loadLazy(userId?: string) {
+    const start = Date.now();
+    becca.reset();
+    currentLoadedUserId = userId || null;
+
+    const sql = getSql();
+    sql.disableSlowQueryLogging(() => {
+        const systemNoteIds = Array.from(LOAD_STRATEGY.CRITICAL_SYSTEM_NOTES);
+        const systemNotes = sql.getRawRows(
+            `SELECT noteId, title, type, mime, isProtected, blobId, dateCreated, dateModified, utcDateCreated, utcDateModified, userId FROM notes WHERE noteId IN (${systemNoteIds.map(() => '?').join(',')}) AND isDeleted = 0`,
+            systemNoteIds
+        );
+
+        for (const row of systemNotes) {
+            new BNote().update(row).init();
+        }
+
+        const systemResourceNotes = sql.getRawRows(
+            `SELECT noteId, title, type, mime, isProtected, blobId, dateCreated, dateModified, utcDateCreated, utcDateModified, userId FROM notes WHERE (noteId LIKE '_help_%' OR noteId LIKE '_template_%' OR noteId LIKE '_lb%' OR noteId LIKE '_options%' OR noteId LIKE '_lbTpl%') AND isDeleted = 0`
+        );
+
+        for (const row of systemResourceNotes) {
+            new BNote().update(row).init();
+        }
+
+        const globalOptions = sql.getRows<OptionRow>(
+            `SELECT name, value, isSynced, utcDateModified, userId FROM options WHERE userId IS NULL`
+        );
+
+        for (const row of globalOptions) {
+            new BOption(row);
+        }
+
+        if (userId) {
+            const userRootNotes = sql.getRawRows(
+                `SELECT n.noteId, n.title, n.type, n.mime, n.isProtected, n.blobId, n.dateCreated, n.dateModified, n.utcDateCreated, n.utcDateModified, n.userId 
+                 FROM notes n 
+                 INNER JOIN branches b ON n.noteId = b.noteId 
+                 WHERE n.userId = ? AND b.parentNoteId = 'root' AND n.isDeleted = 0 AND b.isDeleted = 0`,
+                [userId]
+            );
+
+            for (const row of userRootNotes) {
+                new BNote().update(row).init();
+            }
+
+            const userOptions = sql.getRows<OptionRow>(
+                `SELECT name, value, isSynced, utcDateModified, userId FROM options WHERE userId = ?`,
+                [userId]
+            );
+
+            for (const row of userOptions) {
+                new BOption(row);
+            }
+
+            const recentNotes = sql.getRawRows(
+                `SELECT n.noteId, n.title, n.type, n.mime, n.isProtected, n.blobId, n.dateCreated, n.dateModified, n.utcDateCreated, n.utcDateModified, n.userId 
+                 FROM notes n 
+                 WHERE n.userId = ? AND n.isDeleted = 0 
+                 ORDER BY n.utcDateModified DESC 
+                 LIMIT 20`,
+                [userId]
+            );
+
+            for (const row of recentNotes) {
+                if (!becca.notes[row.noteId]) {
+                    new BNote().update(row).init();
+                }
+            }
+        }
+
+        const loadedNoteIds = Object.keys(becca.notes);
+
+        if (loadedNoteIds.length > 0) {
+            const branches = sql.getRawRows<BranchRow>(
+                `SELECT branchId, noteId, parentNoteId, prefix, notePosition, isExpanded, utcDateModified 
+                 FROM branches WHERE 
+                 (noteId IN (${loadedNoteIds.map(() => '?').join(',')}) OR 
+                 parentNoteId IN (${loadedNoteIds.map(() => '?').join(',')})) AND 
+                 isDeleted = 0`,
+                [...loadedNoteIds, ...loadedNoteIds]
+            );
+
+            branches.sort((a, b) => (a.notePosition || 0) - (b.notePosition || 0));
+
+            for (const row of branches) {
+                new BBranch().update(row).init();
+            }
+
+            const attributes = sql.getRawRows<AttributeRow>(
+                `SELECT attributeId, noteId, type, name, value, isInheritable, position, utcDateModified 
+                 FROM attributes WHERE 
+                 noteId IN (${loadedNoteIds.map(() => '?').join(',')}) AND 
+                 isDeleted = 0`,
+                loadedNoteIds
+            );
+
+            for (const row of attributes) {
+                new BAttribute().update(row).init();
+            }
+        }
+
+        for (const row of sql.getRows<EtapiTokenRow>(/*sql*/`SELECT etapiTokenId, name, tokenHash, utcDateCreated, utcDateModified FROM etapi_tokens WHERE isDeleted = 0`)) {
+            new BEtapiToken(row);
+        }
+    });
+
+    for (const noteId in becca.notes) {
+        becca.notes[noteId].sortParents();
+    }
+
+    becca.loaded = true;
+
+    const loadTime = Date.now() - start;
+    getLog().info(`[LAZY-LOAD] Becca lazy load completed in ${loadTime}ms`);
+    getLog().info(`[LAZY-LOAD] Loaded ${Object.keys(becca.notes).length} notes, ${Object.keys(becca.branches).length} branches for user: ${userId || 'system-only'}`);
+}
+
+export function reloadForUser(userId: string, reason: string = "user switched") {
+    getLog().info(`[LAZY-LOAD] Reloading becca for user: ${userId}, reason: ${reason}`);
+    loadLazy(userId);
+    ws.reloadFrontend(reason);
+}
+
+export function clearUserCache() {
+    getLog().info(`[LAZY-LOAD] Clearing user cache, current user was: ${currentLoadedUserId}`);
+    currentLoadedUserId = null;
 }
 
 function reload(reason: string) {

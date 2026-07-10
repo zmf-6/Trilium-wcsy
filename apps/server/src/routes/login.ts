@@ -8,6 +8,7 @@ import assetPath, { assetUrlFragment } from "../services/asset_path.js";
 import openIDEncryption from '../services/encryption/open_id_encryption.js';
 import openID from '../services/open_id.js';
 import ssoAuthService from '../services/sso_auth.js';
+import { loadLazy, reloadForUser, clearUserCache, getCurrentLoadedUserId } from '@triliumnext/core/src/becca/becca_loader';
 
 /**
  * Initialize personal demo data for a specific user on first login
@@ -23,66 +24,23 @@ async function initializeUserDataForUser(userId: string) {
     log.info(`[USER-INIT] ===== START: Checking initialization for user '${userId}' =====`);
     
     try {
-        // Check if user's Calendar/Journal already exists (reversible check)
-        // 🔑 FIX: Search specifically for THIS USER's Journal, not just any #calendarRoot
-        const { search: searchSvc, SearchContext, becca: beccaCore } = await import('@triliumnext/core');
-        
-        log.info(`[USER-INIT] Imported search service successfully`);
-        
-        // Method 1: Find Journal by title + userId (MOST RELIABLE!)
-        let userJournal = null;
-        
-        try {
-            const allJournals = searchSvc.searchNotes(
-                `#title="Journal"`,
-                { includeArchivedNotes: true, ignoreHoistedNote: false }
-            );
-            
-            log.info(`[USER-INIT] Found ${allJournals.length} total Journals in system`);
-            
-            // Filter to find the one belonging to current user
-            for (const journal of allJournals) {
-                log.info(`[USER-INIT]   Checking Journal: noteId='${journal.noteId}', userId='${journal.userId}', title='${journal.title}'`);
-                if (journal.userId === userId) {
-                    userJournal = journal;
-                    log.info(`[USER-INIT] ✅ Found user's own Journal: ${journal.noteId}`);
-                    break;
-                }
-            }
-            
-            if (!userJournal) {
-                log.info(`[USER-INIT] ⚠️ No Journal found with userId='${userId}' among ${allJournals.length} Journals`);
-                
-                // Method 2: Fallback - check root's children directly
-                const rootNote = beccaCore.getNoteOrThrow("root");
-                if (rootNote && rootNote.children) {
-                    for (const childBranch of rootNote.children) {
-                        const childNote = childBranch.note || beccaCore.getNote(childBranch.noteId);
-                        if (childNote && 
-                            (childNote.title === "Journal" || childNote.title === "Calendar") &&
-                            childNote.userId === userId) {
-                            userJournal = childNote;
-                            log.info(`[USER-INIT] ✅ Found user's Journal via root children traversal: ${childNote.noteId}`);
-                            break;
-                        }
-                    }
-                }
-            }
-            
-        } catch (searchErr: any) {
-            log.error(`[USER-INIT] Error searching for Journals: ${searchErr.message}`);
-        }
-        
-        // Determine if user needs initialization
-        const userCalendarExists = !!userJournal;
-        
-        if (userCalendarExists && userJournal) {
-            log.info(`[USER-INIT] ✅ User '${userId}' already has Journal (${userJournal.noteId}), skipping import`);
+        const { getSql } = await import('@triliumnext/core');
+        const sql = getSql();
+
+        const existingNotes = sql.getRow<{ count: number }>(
+            `SELECT COUNT(*) as count FROM notes WHERE userId = ? AND isDeleted = 0 AND title IN ('Journal', 'Calendar', 'Miscellaneous')`,
+            [userId]
+        );
+
+        const userHasExistingData = existingNotes && existingNotes.count > 0;
+
+        if (userHasExistingData) {
+            log.info(`[USER-INIT] ✅ User '${userId}' already has ${existingNotes.count} core notes (Journal/Calendar/Miscellaneous), skipping import`);
             log.info(`[USER-INIT] ===== END: User '${userId}' already initialized, skipping =====`);
-            return; // Already initialized for this user
+            return;
         }
-        
-        log.info(`[USER-INIT] ❌ No Journal found for user='${userId}', starting import...`);
+
+        log.info(`[USER-INIT] ❌ No existing notes found for user='${userId}', starting import...`);
         
         // Try multiple possible paths for demo.zip
         const possiblePaths = [
@@ -138,24 +96,29 @@ async function initializeUserDataForUser(userId: string) {
         log.info(`[USER-INIT] ✅ Successfully initialized demo data for user '${userId}'`);
         log.info(`[USER-INIT] Created independent: Calendar, Miscellaneous, Day Note Template (all with userId=${userId})`);
         
-        // 🔑 CRITICAL: Auto-add #calendarRoot label to imported Journal for fast future lookups!
         try {
-            const { search: searchSvc, SearchContext } = await import('@triliumnext/core');
-            
-            const importedJournal = searchSvc.findFirstNoteWithQuery(
-                `#title="Journal"`,
-                new SearchContext({ ancestorNoteId: "root" })
+            const { getSql: getSql2 } = await import('@triliumnext/core');
+            const sql2 = getSql2();
+
+            const importedJournalRow = sql2.getRow<{ noteId: string }>(
+                `SELECT noteId FROM notes WHERE userId = ? AND title = 'Journal' AND isDeleted = 0 LIMIT 1`,
+                [userId]
             );
-            
-            if (importedJournal && importedJournal.userId === userId) {
-                if (!importedJournal.hasLabel('calendarRoot')) {
-                    attributeService.createLabel(importedJournal.noteId, 'calendarRoot');
-                    log.info(`[USER-INIT] 🏷️ Auto-added #calendarRoot label to Journal (${importedJournal.noteId}) for user='${userId}'`);
+
+            if (importedJournalRow && importedJournalRow.noteId) {
+                const existingLabels = sql2.getRows<{ value: string }>(
+                    `SELECT value FROM attributes WHERE noteId = ? AND type = 'label' AND name = 'calendarRoot' AND isDeleted = 0`,
+                    [importedJournalRow.noteId]
+                );
+
+                if (!existingLabels || existingLabels.length === 0) {
+                    attributeService.createLabel(importedJournalRow.noteId, 'calendarRoot');
+                    log.info(`[USER-INIT] 🏷️ Auto-added #calendarRoot label to Journal (${importedJournalRow.noteId}) for user='${userId}'`);
                 } else {
-                    log.info(`[USER-INIT] Journal (${importedJournal.noteId}) already has #calendarRoot label`);
+                    log.info(`[USER-INIT] Journal (${importedJournalRow.noteId}) already has #calendarRoot label`);
                 }
             } else {
-                log.warn(`[USER-INIT] ⚠️ Could not find imported Journal for user='${userId}' to add #calendarRoot label`);
+                log.info(`[USER-INIT] ⚠️ Could not find imported Journal in DB for user='${userId}' to add #calendarRoot label`);
             }
         } catch (labelErr: any) {
             log.error(`[USER-INIT] ⚠️ Failed to auto-add #calendarRoot label: ${labelErr.message}`);
@@ -193,12 +156,33 @@ function loginPage(req: Request, res: Response) {
                     };
 
                     try {
-                        // 🔑 等待用户数据初始化完成后再重定向（确保数据已导入）
-                        getLog().info(`[LOGIN] Waiting for user data initialization to complete...`);
-                        await initializeUserDataForUser(user.userId);
-                        getLog().info(`[LOGIN] ✅ User data ready, redirecting to main page...`);
+                        const jwtPreviousUserId = getCurrentLoadedUserId();
 
-                        // 🔑 FIX: Preserve token in redirect URL so bootstrap can validate it
+                        if (jwtPreviousUserId && jwtPreviousUserId !== user.userId) {
+                            getLog().info(`[LOGIN] 🔄 JWT User switching from '${jwtPreviousUserId}' to '${user.userId}'`);
+                            clearUserCache();
+                            loadLazy(user.userId);
+                            getLog().info(`[LOGIN] ✅ JWT User cache pre-loaded for user: ${user.userId}`);
+                        } else if (!jwtPreviousUserId) {
+                            loadLazy(user.userId);
+                            getLog().info(`[LOGIN] ✅ JWT User cache loaded for new login: ${user.userId}`);
+                        } else {
+                            getLog().info(`[LOGIN] Same JWT user '${user.userId}', cache already loaded`);
+                        }
+
+                        getLog().info(`[LOGIN] Checking initialization for JWT user: ${user.userId}...`);
+                        await initializeUserDataForUser(user.userId);
+
+                        const jwtCurrentLoadedId = getCurrentLoadedUserId();
+                        if (jwtCurrentLoadedId === user.userId) {
+                            const { becca: beccaCore } = await import('@triliumnext/core');
+                            const noteCount = Object.keys(beccaCore.notes).length;
+                            getLog().info(`[LOGIN] Cache already contains ${noteCount} notes for JWT user ${user.userId}, skipping reload`);
+                        } else {
+                            getLog().info(`[LOGIN] Reloading cache after potential data import for JWT user: ${user.userId}`);
+                            loadLazy(user.userId);
+                        }
+
                         const redirectUrl = '/?' + (token ? `token=${encodeURIComponent(token)}` : '');
                         getLog().info(`[LOGIN] 🔄 Redirecting to: ${redirectUrl}`);
                         res.redirect(redirectUrl);
@@ -227,11 +211,33 @@ function loginPage(req: Request, res: Response) {
             };
 
             try {
-                // 🔑 等待用户数据初始化完成后再重定向（确保数据已导入）
-                getLog().info(`[LOGIN] Waiting for user data initialization to complete...`);
+                const previousUserId = getCurrentLoadedUserId();
+
+                if (previousUserId && previousUserId !== userIdParam) {
+                    getLog().info(`[LOGIN] 🔄 User switching from '${previousUserId}' to '${userIdParam}'`);
+                    clearUserCache();
+                    loadLazy(userIdParam);
+                    getLog().info(`[LOGIN] ✅ User cache pre-loaded for user: ${userIdParam}`);
+                } else if (!previousUserId) {
+                    loadLazy(userIdParam);
+                    getLog().info(`[LOGIN] ✅ User cache loaded for new login: ${userIdParam}`);
+                } else {
+                    getLog().info(`[LOGIN] Same user '${userIdParam}', cache already loaded`);
+                }
+
+                getLog().info(`[LOGIN] Checking initialization for user: ${userIdParam}...`);
                 await initializeUserDataForUser(userIdParam);
-                getLog().info(`[LOGIN] ✅ User data ready, redirecting to main page...`);
-                
+
+                const currentLoadedId = getCurrentLoadedUserId();
+                if (currentLoadedId === userIdParam) {
+                    const { becca: beccaCore } = await import('@triliumnext/core');
+                    const noteCount = Object.keys(beccaCore.notes).length;
+                    getLog().info(`[LOGIN] Cache already contains ${noteCount} notes for user ${userIdParam}, skipping reload`);
+                } else {
+                    getLog().info(`[LOGIN] Reloading cache after potential data import for user: ${userIdParam}`);
+                    loadLazy(userIdParam);
+                }
+
                 res.redirect('.');
             } catch (err: any) {
                 getLog().error(`[LOGIN] ⚠️ User data init failed but allowing login: ${err.message}`);
@@ -332,16 +338,36 @@ async function login(req: Request, res: Response) {
         getLog().info(`User logged in with userId: ${trimmedUserId}`);
 
         try {
-            // 🔑 等待用户数据初始化完成后再重定向（确保数据已导入）
-            getLog().info(`[LOGIN] Waiting for user data initialization to complete...`);
+            const postPreviousUserId = getCurrentLoadedUserId();
+
+            if (postPreviousUserId && postPreviousUserId !== trimmedUserId) {
+                getLog().info(`[LOGIN] 🔄 POST User switching from '${postPreviousUserId}' to '${trimmedUserId}'`);
+                clearUserCache();
+                loadLazy(trimmedUserId);
+                getLog().info(`[LOGIN] ✅ POST User cache pre-loaded for user: ${trimmedUserId}`);
+            } else if (!postPreviousUserId) {
+                loadLazy(trimmedUserId);
+                getLog().info(`[LOGIN] ✅ POST User cache loaded for new login: ${trimmedUserId}`);
+            } else {
+                getLog().info(`[LOGIN] Same POST user '${trimmedUserId}', cache already loaded`);
+            }
+
+            getLog().info(`[LOGIN] Checking initialization for POST user: ${trimmedUserId}...`);
             await initializeUserDataForUser(trimmedUserId);
-            getLog().info(`[LOGIN] ✅ User data ready, redirecting to main page...`);
-            
-            // 初始化完成，重定向到主界面（此时数据已经可见）
+
+            const postCurrentLoadedId = getCurrentLoadedUserId();
+            if (postCurrentLoadedId === trimmedUserId) {
+                const { becca: beccaCore } = await import('@triliumnext/core');
+                const noteCount = Object.keys(beccaCore.notes).length;
+                getLog().info(`[LOGIN] Cache already contains ${noteCount} notes for POST user ${trimmedUserId}, skipping reload`);
+            } else {
+                getLog().info(`[LOGIN] Reloading cache after potential data import for POST user: ${trimmedUserId}`);
+                loadLazy(trimmedUserId);
+            }
+
             res.redirect('.');
         } catch (err: any) {
-            // 即使初始化失败也允许登录，只是没有demo数据
-            getLog().error(`[LOGIN] ⚠️ User data init failed but allowing login: ${err.message}`);
+            getLog().error(`[LOGIN] ⚠️ User data init or lazy load failed but allowing login: ${err.message}`);
             res.redirect('.');
         }
     });
@@ -364,8 +390,15 @@ function sendLoginError(req: Request, res: Response) {
 }
 
 function logout(req: Request, res: Response) {
+    const userId = getCurrentLoadedUserId();
+    getLog().info(`[LOGOUT] User logging out: ${userId || 'unknown'}`);
+
     req.session.regenerate(() => {
         req.session.loggedIn = false;
+
+        clearUserCache();
+        loadLazy();
+        getLog().info(`[LOGOUT] ✅ Cache cleared, reloaded system-only data`);
 
         if (openID.isOpenIDEnabled() && openIDEncryption.isSubjectIdentifierSaved()) {
             void res.oidc.logout({ returnTo: '/' });

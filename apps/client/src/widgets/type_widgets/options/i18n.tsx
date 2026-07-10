@@ -16,7 +16,7 @@ export default function InternationalizationOptions() {
     return (
         <>
             <LocalizationOptions />
-            <ContentLanguages />
+            {/* <ContentLanguages /> */}
             {isElectron() && (
                 <RelatedSettings items={[
                     {
@@ -33,23 +33,17 @@ export default function InternationalizationOptions() {
 function LocalizationOptions() {
     const { uiLocales, formattingLocales: contentLocales } = useMemo<{ uiLocales: Locale[], formattingLocales: Locale[] }>(() => {
         const allLocales = getAvailableLocales();
-        
-        // 🔑 Multi-user SSO: Only allow Simplified Chinese (简体中文)
-        // Language is global setting, not isolated per user
-        const allowedLocaleIds = new Set(["cn"]);
-        
+
         return {
             uiLocales: allLocales.filter(locale => {
                 if (locale.contentOnly) return false;
                 if (locale.devOnly && !glob.isDev) return false;
-                if (!allowedLocaleIds.has(locale.id)) return false;  // 🔑 Only 简体中文!
                 return true;
             }),
             formattingLocales: [
                 ...allLocales.filter(locale => {
                     if (!locale.electronLocale) return false;
                     if (locale.devOnly && !glob.isDev) return false;
-                    if (!allowedLocaleIds.has(locale.id)) return false;  // 🔑 Only 简体中文!
                     return true;
                 })
             ]
@@ -61,13 +55,13 @@ function LocalizationOptions() {
 
     return (
         <OptionsSection title={t("i18n.title")}>
-            <OptionsRow name="language" label={t("i18n.language")}>
+            {/* <OptionsRow name="language" label={t("i18n.language")}>
                 <LocaleSelector locales={uiLocales} currentValue={locale} onChange={setLocale} />
-            </OptionsRow>
+            </OptionsRow> */}
 
-            {<OptionsRow name="formatting-locale" label={t("i18n.formatting-locale")}>
+            {/* {<OptionsRow name="formatting-locale" label={t("i18n.formatting-locale")}>
                 <LocaleSelector locales={contentLocales} currentValue={formattingLocale} onChange={setFormattingLocale} defaultLocale={{ id: "", name: t("i18n.formatting-locale-auto") }} />
-            </OptionsRow>}
+            </OptionsRow>} */}
 
             <DateSettings />
         </OptionsSection>

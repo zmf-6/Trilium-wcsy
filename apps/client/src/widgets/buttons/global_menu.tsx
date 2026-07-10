@@ -77,8 +77,8 @@ export default function GlobalMenu({ isHorizontalLayout }: { isHorizontalLayout:
                     text={t("global_menu.download-update", {latestVersion})} />
             </>}
 
-            {!isElectron() && <BrowserOnlyOptions />}
-            {glob.isDev && <DevelopmentOptions dropStart={!isVerticalLayout} />}
+            {/* {!isElectron() && <BrowserOnlyOptions />} */}
+            {/* {glob.isDev && <DevelopmentOptions dropStart={!isVerticalLayout} />} */}
         </Dropdown>
     );
 }

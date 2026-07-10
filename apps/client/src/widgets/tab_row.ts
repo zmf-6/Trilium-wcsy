@@ -43,7 +43,14 @@ const CONTAINER_ANCHOR_TPL = `<div class="tab-row-container-anchor"></div>`;
 
 const NEW_TAB_BUTTON_TPL = `<div class="note-new-tab" data-trigger-command="openNewTab" aria-label="${t("tab_row.add_new_tab")}">+</div>`;
 const FILLER_TPL = `<div class="tab-row-filler"></div>`;
-
+// .tab-row-widget {
+//     display:flex;
+//     box-sizing: border-box;
+//     position: relative;
+//     width: 100%;
+//     background: var(--main-background-color);
+//     user-select: none;
+// }
 const TAB_ROW_TPL = `
 <div class="tab-row-widget">
     <style>
@@ -51,7 +58,7 @@ const TAB_ROW_TPL = `
         display:flex;
         box-sizing: border-box;
         position: relative;
-        width: 100%;
+        flex: 1;
         background: var(--main-background-color);
         user-select: none;
     }

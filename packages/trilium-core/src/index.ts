@@ -72,6 +72,8 @@ export type { MessagingProvider, ServerMessagingProvider, MessageClient, Message
 
 export { default as becca } from "./becca/becca";
 export { default as becca_loader } from "./becca/becca_loader";
+export { loadLazy, reloadForUser, clearUserCache, getCurrentLoadedUserId } from "./becca/becca_loader";
+export { default as lazy_load_service, LazyLoadService } from "./services/lazy_load_service";
 export { default as becca_service } from "./becca/becca_service";
 export { default as entity_constructor } from "./becca/entity_constructor";
 export { default as similarity } from "./becca/similarity";
