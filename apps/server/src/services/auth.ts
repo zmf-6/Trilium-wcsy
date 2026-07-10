@@ -13,7 +13,7 @@ import { isElectron } from "./utils.js";
 let noAuthentication = false;
 refreshAuth();
 
-function checkAuth(req: Request, res: Response, next: NextFunction) {
+async function checkAuth(req: Request, res: Response, next: NextFunction) {
     if (!sqlInit.isDbInitialized()) {
         // DB not initialized — let the request through so the client app
         // can show its setup UI based on the bootstrap response.
