@@ -115,16 +115,46 @@ function checkAuth(req: Request, res: Response, next: NextFunction) {
             if (isIframe) {
                 getLog().info(`[TOKEN-SWITCH] 🔧 IFRAME DETECTED - Auto-fixing token for seamless SSO login`);
                 
-                req.session.regenerate((regErr) => {
-                    if (regErr) {
-                        console.error('[TOKEN-SWITCH] Error regenerating session:', regErr);
-                    }
+                const { ssoAuthService } = await import('../routes/login');
+                const user = ssoAuthService.verifySsoJwt(currentUrlToken);
+                
+                if (user && user.userId) {
+                    req.session.regenerate((regErr) => {
+                        if (regErr) {
+                            console.error('[TOKEN-SWITCH] Error regenerating session:', regErr);
+                        }
+                        
+                        (req.session as any).ssoUserId = user.userId;
+                        (req.session as any).ssoUsername = user.username || '';
+                        req.session.loggedIn = true;
+                        (req.session as any).lastSsoToken = currentUrlToken;
+                        req.session.lastAuthState = {
+                            totpEnabled: false,
+                            ssoEnabled: false
+                        };
+                        
+                        getLog().info(`[TOKEN-SWITCH] ✅ Full session rebuilt for iframe user: ${user.userId}`);
+                        next();
+                    });
+                } else {
+                    getLog().error(`[TOKEN-SWITCH] ❌ Failed to parse JWT token in iframe mode, falling back to redirect`);
                     
-                    (req.session as any).lastSsoToken = currentUrlToken;
-                    
-                    getLog().info(`[TOKEN-SWITCH] ✅ Session regenerated with new token, continuing to app...`);
-                    next();
-                });
+                    req.session.destroy((err) => {
+                        if (err) {
+                            console.error('[TOKEN-SWITCH] Error destroying session:', err);
+                        }
+
+                        res.clearCookie('trilium.sid', {
+                            path: '/',
+                            httpOnly: true,
+                            secure: false,
+                            sameSite: 'lax'
+                        });
+
+                        const loginUrl = `/login?token=${encodeURIComponent(currentUrlToken)}`;
+                        res.redirect(loginUrl);
+                    });
+                }
                 return;
             }
 
