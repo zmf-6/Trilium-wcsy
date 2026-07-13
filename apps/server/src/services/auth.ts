@@ -1,10 +1,11 @@
-import { attributes, options, password as passwordService, password_encryption as passwordEncryptionService } from "@triliumnext/core";
+import { attributes, cls, options, password as passwordService, password_encryption as passwordEncryptionService, setCurrentUserId } from "@triliumnext/core";
 import type { NextFunction, Request, Response } from "express";
 
 import config from "./config.js";
 import { isInternalElectronRequest } from "./electron_request.js";
 import etapiTokenService from "./etapi_tokens.js";
 import { getLog } from "@triliumnext/core";
+import namespace from "./cls_provider.js";
 import openID from "./open_id.js";
 import sqlInit from "./sql_init.js";
 import totp from "./totp.js";
@@ -187,8 +188,22 @@ async function checkAuth(req: Request, res: Response, next: NextFunction) {
                         getLog().info(`[TOKEN-SWITCH] ✅ Full session rebuilt for iframe user: ${user.userId}`);
                         
                         // 🆕 初始化用户数据（首次登录导入 demo.zip）
+                        // 使用 cls.init() 包装以确保有正确的 CLS 上下文
                         getLog().info(`[TOKEN-SWITCH] Checking initialization for user: ${user.userId}...`);
-                        await initializeUserDataForUser(user.userId);
+                        
+                        namespace.bindEmitter(req);
+                        namespace.bindEmitter(res);
+                        
+                        await cls.init(async () => {
+                            cls.set("componentId", req.headers["trilium-component-id"]);
+                            cls.set("localNowDateTime", req.headers["trilium-local-now-datetime"]);
+                            cls.set("hoistedNoteId", req.headers["trilium-hoisted-note-id"] || "root");
+                            
+                            // 设置用户上下文（多用户数据隔离）
+                            setCurrentUserId(user.userId);
+                            
+                            await initializeUserDataForUser(user.userId);
+                        });
                         
                         // 手动保存 session（确保立即生效）
                         req.session.save((saveErr) => {
