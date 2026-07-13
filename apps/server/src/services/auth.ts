@@ -89,7 +89,7 @@ async function checkAuth(req: Request, res: Response, next: NextFunction) {
                     } catch (sessionError) {
                         console.error('[AUTH-IFRAME] Critical error updating session:', sessionError);
                         // fallback to normal login
-                        res.redirect(`/login?token=${encodeURIComponent(token)}`);
+                        res.redirect(`/trilium?token=${encodeURIComponent(token)}`);
                     }
                     
                     return;  // ← 关键：不再继续执行后面的 redirect！
@@ -200,7 +200,7 @@ async function checkAuth(req: Request, res: Response, next: NextFunction) {
                         });
                     } catch (sessionError) {
                         console.error('[TOKEN-SWITCH] Critical error updating session:', sessionError);
-                        res.redirect(`/login?token=${encodeURIComponent(currentUrlToken)}`);
+                        res.redirect(`/trilium?token=${encodeURIComponent(currentUrlToken)}`);
                     }
                     
                     return;
@@ -219,7 +219,7 @@ async function checkAuth(req: Request, res: Response, next: NextFunction) {
                             sameSite: 'lax'
                         });
 
-                        const loginUrl = `/login?token=${encodeURIComponent(currentUrlToken)}`;
+                        const loginUrl = `/trilium?token=${encodeURIComponent(currentUrlToken)}`;
                         res.redirect(loginUrl);
                     });
                 }
@@ -238,7 +238,7 @@ async function checkAuth(req: Request, res: Response, next: NextFunction) {
                     sameSite: 'lax'
                 });
 
-                const loginUrl = `/login?token=${encodeURIComponent(currentUrlToken)}`;
+                const loginUrl = `/trilium?token=${encodeURIComponent(currentUrlToken)}`;
                 getLog().info(`[TOKEN-SWITCH] 🔄 Redirecting to login page from checkAuth...`);
                 res.redirect(loginUrl);
             });
