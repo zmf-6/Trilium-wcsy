@@ -191,7 +191,10 @@ function loginPage(req: Request, res: Response) {
 
                         const basePath = getRedirectBasePath(req);
                         const redirectUrl = `${basePath}/?` + (token ? `token=${encodeURIComponent(token)}` : '');
-                        console.log(basePath,'我是basePath',redirectUrl)
+                        
+                        // DEBUG: 查看 basePath 值
+                        // console.log(basePath, '我是basePath', redirectUrl);
+                        
                         getLog().info(`[LOGIN] 🔄 Redirecting to: ${redirectUrl} [basePath: ${basePath || '(direct)'}]`);
                         res.redirect(redirectUrl);
                     } catch (err: any) {

@@ -160,38 +160,44 @@ export function getBasePath() {
  */
 export function getRedirectBasePath(req?: Request) {
     if (!req) {
-        console.log('[BASE-PATH] ⚠️ No request object, returning empty');
+        // DEBUG: 无请求对象
+        // console.log('[BASE-PATH] ⚠️ No request object, returning empty');
         return '';
     }
     
     const referer = req.headers.referer || '';
     const host = req.get('host') || '';
     
-    console.log('[BASE-PATH] 📊 Request info:', {
-        referer,
-        host,
-        originalUrl: req.originalUrl?.substring(0, 50),
-        hasToken: !!req.query.token || req.originalUrl.includes('token=')
-    });
+    // DEBUG: 输出请求信息（用于调试 iframe 检测问题）
+    // console.log('[BASE-PATH] 📊 Request info:', {
+    //     referer,
+    //     host,
+    //     originalUrl: req.originalUrl?.substring(0, 50),
+    //     hasToken: !!req.query.token || req.originalUrl.includes('token=')
+    // });
     
     const isIframe = referer.length > 0 && !referer.includes(host);
     
-    console.log(`[BASE-PATH] 🔍 isIframe=${isIframe} (referer.length=${referer.length}, includesHost=${referer.includes(host)})`);
+    // DEBUG: 显示检测结果
+    // console.log(`[BASE-PATH] 🔍 isIframe=${isIframe} (referer.length=${referer.length}, includesHost=${referer.includes(host)})`);
     
     if (!isIframe) {
         // Additional check: if has token in URL, it's likely from iframe even without proper referer
         const hasToken = req.query.token || req.originalUrl.includes('token=');
         
         if (hasToken) {
-            console.log(`[BASE-PATH] ✅ Token detected in URL, treating as iframe mode`);
+            // DEBUG: 通过 token 检测到 iframe
+            // console.log(`[BASE-PATH] ✅ Token detected in URL, treating as iframe mode`);
             return getBasePath();
         }
         
-        console.log(`[BASE-PATH] ❌ No token, treating as direct access`);
+        // DEBUG: 直接访问模式
+        // console.log(`[BASE-PATH] ❌ No token, treating as direct access`);
         return '';  // Direct access - use relative/absolute paths as-is
     }
     
-    console.log(`[BASE-PATH] ✅ IFrame detected via referer check`);
+    // DEBUG: 通过 referer 检测到 iframe
+    // console.log(`[BASE-PATH] ✅ IFrame detected via referer check`);
     return getBasePath();  // IFrame mode - use configured base path
 }
 
