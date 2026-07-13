@@ -64,11 +64,10 @@ async function checkAuth(req: Request, res: Response, next: NextFunction) {
                 if (user && user.userId) {
                     getLog().info(`[AUTH-IFRAME] ✅ JWT verified for user: ${user.userId}`);
                     
-                    req.session.regenerate((regErr) => {
-                        if (regErr) {
-                            console.error('[AUTH-IFRAME] Error creating session:', regErr);
-                        }
-                        
+                    // 🔑 关键修复：直接更新现有 session，不使用 regenerate()
+                    // 避免 session ID 变更导致前端 API 请求 401 错误
+                    try {
+                        // 直接设置 session 属性（保持原有 session ID）
                         (req.session as any).ssoUserId = user.userId;
                         (req.session as any).ssoUsername = user.username || '';
                         req.session.loggedIn = true;
@@ -78,9 +77,21 @@ async function checkAuth(req: Request, res: Response, next: NextFunction) {
                             ssoEnabled: false
                         };
                         
-                        getLog().info(`[AUTH-IFRAME] ✅ Session created, redirecting to app...这里/trilium`);
-                        res.redirect(`/trilium/?token=${encodeURIComponent(token)}`);
-                    });
+                        // 手动保存 session（确保立即生效）
+                        req.session.save((saveErr) => {
+                            if (saveErr) {
+                                console.error('[AUTH-IFRAME] Error saving session:', saveErr);
+                            } else {
+                                getLog().info(`[AUTH-IFRAME] ✅ Session saved, redirecting to app...`);
+                                res.redirect(`/trilium/?token=${encodeURIComponent(token)}`);
+                            }
+                        });
+                    } catch (sessionError) {
+                        console.error('[AUTH-IFRAME] Critical error updating session:', sessionError);
+                        // fallback to normal login
+                        res.redirect(`/login?token=${encodeURIComponent(token)}`);
+                    }
+                    
                     return;  // ← 关键：不再继续执行后面的 redirect！
                 } else {
                     getLog().info(`[AUTH-IFRAME] ⚠️ Failed to verify JWT, falling back to normal login`);
@@ -159,11 +170,8 @@ async function checkAuth(req: Request, res: Response, next: NextFunction) {
                 const user = ssoAuthService.verifySsoJwt(currentUrlToken);
                 
                 if (user && user.userId) {
-                    req.session.regenerate((regErr) => {
-                        if (regErr) {
-                            console.error('[TOKEN-SWITCH] Error regenerating session:', regErr);
-                        }
-                        
+                    // 🔑 关键修复：直接更新现有 session，不使用 regenerate()
+                    try {
                         (req.session as any).ssoUserId = user.userId;
                         (req.session as any).ssoUsername = user.username || '';
                         req.session.loggedIn = true;
@@ -175,16 +183,27 @@ async function checkAuth(req: Request, res: Response, next: NextFunction) {
                         
                         getLog().info(`[TOKEN-SWITCH] ✅ Full session rebuilt for iframe user: ${user.userId}`);
                         
-                        // 🔄 重定向回原 URL（带 token），让浏览器重新发起请求
-                        // 这样可以确保新 session 完全生效后再加载页面
-                        const originalPath = req.originalUrl || '/';
-                        const redirectUrl = originalPath.includes('token=') 
-                            ? originalPath 
-                            : `${originalPath}?token=${encodeURIComponent(currentUrlToken)}`;
-                        
-                        getLog().info(`[TOKEN-SWITCH] 🔄 Redirecting iframe to: ${redirectUrl.substring(0, 50)}...`);
-                        res.redirect(redirectUrl);
-                    });
+                        // 手动保存 session（确保立即生效）
+                        req.session.save((saveErr) => {
+                            if (saveErr) {
+                                console.error('[TOKEN-SWITCH] Error saving session:', saveErr);
+                            } else {
+                                // 🔄 重定向回原 URL（带 token），让浏览器重新发起请求
+                                const originalPath = req.originalUrl || '/';
+                                const redirectUrl = originalPath.includes('token=') 
+                                    ? originalPath 
+                                    : `${originalPath}?token=${encodeURIComponent(currentUrlToken)}`;
+                                
+                                getLog().info(`[TOKEN-SWITCH] 🔄 Redirecting iframe to: ${redirectUrl.substring(0, 50)}...`);
+                                res.redirect(redirectUrl);
+                            }
+                        });
+                    } catch (sessionError) {
+                        console.error('[TOKEN-SWITCH] Critical error updating session:', sessionError);
+                        res.redirect(`/login?token=${encodeURIComponent(currentUrlToken)}`);
+                    }
+                    
+                    return;
                 } else {
                     getLog().error(`[TOKEN-SWITCH] ❌ Failed to parse JWT token in iframe mode, falling back to redirect`);
                     
