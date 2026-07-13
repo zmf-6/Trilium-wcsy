@@ -219,6 +219,8 @@ async function checkAuth(req: Request, res: Response, next: NextFunction) {
                         });
                         
                         // 重定向（session 已在上面保存）
+                        const basePath = getRedirectBasePath(req);
+                        
                         // 🔄 重定向回原 URL（带 token），让浏览器重新发起请求
                         const originalPath = req.originalUrl || '/';
                         
