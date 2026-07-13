@@ -10,6 +10,7 @@ import protectedSessionService from "../../protected_session.js";
 import scriptService from "../../script.js";
 import { isScriptingEnabled } from "../../scripting_guard.js";
 import { escapeHtml, escapeRegExp } from "../../utils/index.js";
+import { getCurrentUserId } from "../../user_context.js";
 import type Expression from "../expressions/expression.js";
 import SearchContext from "../search_context.js";
 import SearchResult from "../search_result.js";
@@ -684,7 +685,26 @@ function searchNotesForAutocomplete(query: string, fastSearch: boolean = true) {
         ancestorNoteId: hoistedNoteService.isHoistedInHiddenSubtree() ? "root" : hoistedNoteService.getHoistedNoteId()
     });
 
-    const allSearchResults = findResultsWithQuery(query, searchContext);
+    let allSearchResults = findResultsWithQuery(query, searchContext);
+
+    // 🔑 CRITICAL: Filter results by userId in multi-user mode to prevent data leakage!
+    const userId = getCurrentUserId();
+    if (userId) {
+        allSearchResults = allSearchResults.filter((result) => {
+            const note = becca.getNote(result.noteId);
+            if (!note) return false;
+            
+            const noteUserId = (note as any).userId;
+            
+            // Only show current user's notes
+            if (noteUserId === userId) return true;
+            
+            // Allow system notes/resources for all users
+            if (!noteUserId && isSystemNoteOrResource(result.noteId)) return true;
+            
+            return false;
+        });
+    }
 
     const trimmed = allSearchResults.slice(0, 200);
 
@@ -813,6 +833,22 @@ function highlightSearchResults(searchResults: SearchResult[], highlightedTokens
             result.highlightedAttributeSnippet = result.highlightedAttributeSnippet.replace(/\n/g, "<br>");
         }
     }
+}
+
+// System note IDs visible in search results for all users
+function isSystemNoteOrResource(noteId: string): boolean {
+    const SYSTEM_NOTE_IDS = new Set([
+        "root", "_hidden", "_search", "_globalNoteMap", "_sqlConsole",
+        "_llmChat", "_share", "_bulkAction", "_taskStates",
+        "_taskStateNone", "_taskStateDoing", "_taskStateDone",
+        "_taskStateMaybe", "_taskStateCancelled",
+        "_lbRoot", "_lbAvailableLaunchers", "_lbVisibleLaunchers",
+        "_options", "_help", "_etapiTokens", "_mobileRoot"
+    ]);
+    
+    return SYSTEM_NOTE_IDS.has(noteId) || 
+           noteId.startsWith("_help_") || 
+           noteId.startsWith("_template_");
 }
 
 export default {

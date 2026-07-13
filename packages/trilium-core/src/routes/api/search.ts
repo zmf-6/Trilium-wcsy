@@ -162,6 +162,7 @@ function search(req: Request<{ searchString: string }>) {
 
 function getRelatedNotes(req: Request) {
     const attr = req.body;
+    const userId = getCurrentUserId();
 
     const searchSettings = {
         fastSearch: true,
@@ -169,8 +170,35 @@ function getRelatedNotes(req: Request) {
         fuzzyAttributeSearch: false
     };
 
-    const matchingNameAndValue = searchService.findResultsWithQuery(attributeFormatter.formatAttrForSearch(attr, true), new SearchContext(searchSettings));
-    const matchingName = searchService.findResultsWithQuery(attributeFormatter.formatAttrForSearch(attr, false), new SearchContext(searchSettings));
+    let matchingNameAndValue = searchService.findResultsWithQuery(attributeFormatter.formatAttrForSearch(attr, true), new SearchContext(searchSettings));
+    let matchingName = searchService.findResultsWithQuery(attributeFormatter.formatAttrForSearch(attr, false), new SearchContext(searchSettings));
+
+    // 🔑 Filter by userId in multi-user mode to prevent cross-user data exposure
+    if (userId) {
+        matchingNameAndValue = matchingNameAndValue.filter((result) => {
+            const note = becca.getNote(result.noteId);
+            if (!note) return false;
+            
+            const noteUserId = (note as any).userId;
+            
+            if (noteUserId === userId) return true;
+            if (!noteUserId && isSystemNoteOrResource(result.noteId)) return true;
+            
+            return false;
+        });
+        
+        matchingName = matchingName.filter((result) => {
+            const note = becca.getNote(result.noteId);
+            if (!note) return false;
+            
+            const noteUserId = (note as any).userId;
+            
+            if (noteUserId === userId) return true;
+            if (!noteUserId && isSystemNoteOrResource(result.noteId)) return true;
+            
+            return false;
+        });
+    }
 
     const results: SearchResult[] = [];
 

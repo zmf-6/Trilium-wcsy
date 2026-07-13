@@ -101,8 +101,20 @@ function getRecentNotes(activeNoteId: string) {
 
 // Get the total number of notes
 function getNotesCount(req: Request) {
+    const userId = getCurrentUserId();
+    
+    // In multi-user mode, only count current user's notes
+    let sql = `SELECT COUNT(*) AS count FROM notes WHERE isDeleted = 0`;
+    const params: any[] = [];
+    
+    if (userId) {
+        sql += ` AND userId = ?`;
+        params.push(userId);
+    }
+    
     const notesCount = getSql().getRow(
-        /*sql*/`SELECT COUNT(*) AS count FROM notes WHERE isDeleted = 0;`,
+        sql,
+        params
     ) as { count: number };
     return notesCount.count;
 }
