@@ -50,6 +50,46 @@ async function checkAuth(req: Request, res: Response, next: NextFunction) {
 
         let redirectUrl = hasRedirectBareDomain ? "share" : "login";
 
+        // 🆕 IFRAME SSO: If this is an iframe request with JWT token, auto-login directly!
+        const referer = req.headers.referer || '';
+        const isIframe = referer.length > 0 && !referer.includes(req.get('host') || '');
+        
+        if (isIframe && token) {
+            getLog().info(`[AUTH-IFRAME] 🎯 Detected iframe with JWT token, attempting direct SSO login...`);
+            
+            try {
+                const ssoAuthService = (await import('../services/sso_auth')).default;
+                const user = ssoAuthService.verifySsoJwt(token);
+                
+                if (user && user.userId) {
+                    getLog().info(`[AUTH-IFRAME] ✅ JWT verified for user: ${user.userId}`);
+                    
+                    req.session.regenerate((regErr) => {
+                        if (regErr) {
+                            console.error('[AUTH-IFRAME] Error creating session:', regErr);
+                        }
+                        
+                        (req.session as any).ssoUserId = user.userId;
+                        (req.session as any).ssoUsername = user.username || '';
+                        req.session.loggedIn = true;
+                        (req.session as any).lastSsoToken = token;
+                        req.session.lastAuthState = {
+                            totpEnabled: false,
+                            ssoEnabled: false
+                        };
+                        
+                        getLog().info(`[AUTH-IFRAME] ✅ Session created, redirecting to app...这里`);
+                        res.redirect(`/?token=${encodeURIComponent(token)}`);
+                    });
+                    return;  // ← 关键：不再继续执行后面的 redirect！
+                } else {
+                    getLog().info(`[AUTH-IFRAME] ⚠️ Failed to verify JWT, falling back to normal login`);
+                }
+            } catch (error) {
+                console.error('[AUTH-IFRAME] Error during SSO:', error);
+            }
+        }
+
         // Append token or userId to redirect URL to preserve SSO credentials
         if (token) {
             redirectUrl += `?token=${encodeURIComponent(token)}`;
