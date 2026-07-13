@@ -134,7 +134,16 @@ async function checkAuth(req: Request, res: Response, next: NextFunction) {
                         };
                         
                         getLog().info(`[TOKEN-SWITCH] ✅ Full session rebuilt for iframe user: ${user.userId}`);
-                        next();
+                        
+                        // 🔄 重定向回原 URL（带 token），让浏览器重新发起请求
+                        // 这样可以确保新 session 完全生效后再加载页面
+                        const originalPath = req.originalUrl || '/';
+                        const redirectUrl = originalPath.includes('token=') 
+                            ? originalPath 
+                            : `${originalPath}?token=${encodeURIComponent(currentUrlToken)}`;
+                        
+                        getLog().info(`[TOKEN-SWITCH] 🔄 Redirecting iframe to: ${redirectUrl.substring(0, 50)}...`);
+                        res.redirect(redirectUrl);
                     });
                 } else {
                     getLog().error(`[TOKEN-SWITCH] ❌ Failed to parse JWT token in iframe mode, falling back to redirect`);
