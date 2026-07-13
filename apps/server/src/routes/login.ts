@@ -42,10 +42,15 @@ async function initializeUserDataForUser(userId: string) {
 
         log.info(`[USER-INIT] ❌ No existing notes found for user='${userId}', starting import...`);
         
-        // Try multiple possible paths for demo.zip
+        // Try multiple possible paths for demo.zip (Docker + Development environments)
         const possiblePaths = [
+            // 🔑 Docker production environment (most likely)
+            path.join(process.cwd(), 'assets', 'db', 'demo.zip'),
+            // Development environment
             path.join(process.cwd(), 'apps', 'server', 'src', 'assets', 'db', 'demo.zip'),
+            // Alternative development paths
             path.join(process.cwd(), 'src', 'assets', 'db', 'demo.zip'),
+            // Relative to script location (__dirname in dist/)
             path.join(__dirname, '..', 'assets', 'db', 'demo.zip'),
             path.join(__dirname, '..', '..', 'assets', 'db', 'demo.zip')
         ];

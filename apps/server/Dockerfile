@@ -28,7 +28,7 @@ WORKDIR /usr/src/app
 COPY ./dist /usr/src/app
 RUN rm -rf /usr/src/app/node_modules/better-sqlite3
 COPY --from=builder /usr/src/app/node_modules/better-sqlite3 /usr/src/app/node_modules/better-sqlite3
-COPY ./src/assets /usr/src/app/src/assets
+COPY ./src/assets /usr/src/app/assets
 COPY ./start-docker.sh /usr/src/app
 
 # Configure container
