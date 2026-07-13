@@ -9,6 +9,7 @@ import openID from "./open_id.js";
 import sqlInit from "./sql_init.js";
 import totp from "./totp.js";
 import { isElectron, getRedirectBasePath } from "./utils.js";
+import { initializeUserDataForUser } from "../routes/login.js";
 
 let noAuthentication = false;
 refreshAuth();
@@ -184,6 +185,10 @@ async function checkAuth(req: Request, res: Response, next: NextFunction) {
                         };
                         
                         getLog().info(`[TOKEN-SWITCH] ✅ Full session rebuilt for iframe user: ${user.userId}`);
+                        
+                        // 🆕 初始化用户数据（首次登录导入 demo.zip）
+                        getLog().info(`[TOKEN-SWITCH] Checking initialization for user: ${user.userId}...`);
+                        await initializeUserDataForUser(user.userId);
                         
                         // 手动保存 session（确保立即生效）
                         req.session.save((saveErr) => {

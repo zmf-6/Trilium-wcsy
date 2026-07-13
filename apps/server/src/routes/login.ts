@@ -19,7 +19,7 @@ import { getRedirectBasePath } from '../services/utils.js';
  * Instead of using a permanent flag, we check if the user's Calendar actually exists.
  * If the user deletes their Calendar and re-login, it will be re-imported.
  */
-async function initializeUserDataForUser(userId: string) {
+export async function initializeUserDataForUser(userId: string) {
     const log = getLog();
     
     log.info(`[USER-INIT] ===== START: Checking initialization for user '${userId}' =====`);
