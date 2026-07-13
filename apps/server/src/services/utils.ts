@@ -2,6 +2,7 @@ import { binary_utils,getCrypto, utils as coreUtils } from "@triliumnext/core";
 import crypto from "crypto";
 import { release as osRelease } from "os";
 import path from "path";
+import type { Request } from "express";
 
 const osVersion = osRelease().split('.').map(Number);
 
@@ -131,6 +132,47 @@ export function getResourceDir() {
     }
 
     return path.join(__dirname, "..");
+}
+
+/**
+ * Get the base path for iframe embedding (e.g., /trilium)
+ * Used for SSO redirects to maintain correct URL structure in iframe scenarios.
+ * 
+ * @returns the base path (default: '/trilium')
+ */
+export function getBasePath() {
+    const basePath = process.env.TRILIUM_BASE_PATH || '/trilium';
+    
+    // Ensure base path starts with / and doesn't end with /
+    let normalizedPath = basePath.startsWith('/') ? basePath : `/${basePath}`;
+    normalizedPath = normalizedPath.endsWith('/') ? normalizedPath.slice(0, -1) : normalizedPath;
+    
+    return normalizedPath;
+}
+
+/**
+ * Get the appropriate redirect path based on request context
+ * - In iframe mode: returns basePath (e.g., /trilium)
+ * - In direct access mode: returns empty string (use relative paths)
+ * 
+ * @param req - Express request object
+ * @returns the appropriate base path or empty string
+ */
+export function getRedirectBasePath(req?: Request) {
+    if (!req) {
+        return '';
+    }
+    
+    const referer = req.headers.referer || '';
+    const host = req.get('host') || '';
+    
+    const isIframe = referer.length > 0 && !referer.includes(host);
+    
+    if (!isIframe) {
+        return '';  // Direct access - use relative/absolute paths as-is
+    }
+    
+    return getBasePath();  // IFrame mode - use configured base path
 }
 
 /** @deprecated */

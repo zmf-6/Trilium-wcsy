@@ -31,6 +31,18 @@ COPY --from=builder /usr/src/app/node_modules/better-sqlite3 /usr/src/app/node_m
 COPY ./src/assets /usr/src/app/assets
 COPY ./start-docker.sh /usr/src/app
 
+# ===========================================
+# Environment Variables (with defaults)
+# ===========================================
+# Override these in docker-compose.yml or docker run -e
+
+# TRILIUM_BASE_PATH - Base URL path for iframe embedding (default: /trilium)
+ENV TRILIUM_BASE_PATH=/trilium
+
+# SSO/JWT Configuration (optional, for development)
+# ENV SSO_JWT_SECRET=
+# ENV SKIP_JWT_VERIFICATION=true
+
 # Configure container
 EXPOSE 8080
 CMD [ "sh", "./start-docker.sh" ]

@@ -9,6 +9,7 @@ import openIDEncryption from '../services/encryption/open_id_encryption.js';
 import openID from '../services/open_id.js';
 import ssoAuthService from '../services/sso_auth.js';
 import { loadLazy, reloadForUser, clearUserCache, getCurrentLoadedUserId } from '@triliumnext/core/src/becca/becca_loader';
+import { getRedirectBasePath } from '../services/utils.js';
 
 /**
  * Initialize personal demo data for a specific user on first login
@@ -188,12 +189,14 @@ function loginPage(req: Request, res: Response) {
                             loadLazy(user.userId);
                         }
 
-                        const redirectUrl = '/?' + (token ? `token=${encodeURIComponent(token)}` : '');
-                        getLog().info(`[LOGIN] 🔄 Redirecting to: ${redirectUrl}`);
+                        const basePath = getRedirectBasePath(req);
+                        const redirectUrl = `${basePath}/?` + (token ? `token=${encodeURIComponent(token)}` : '');
+                        getLog().info(`[LOGIN] 🔄 Redirecting to: ${redirectUrl} [basePath: ${basePath || '(direct)'}]`);
                         res.redirect(redirectUrl);
                     } catch (err: any) {
                         getLog().error(`[LOGIN] ⚠️ User data init failed but allowing login: ${err.message}`);
-                        const fallbackUrl = '/?' + (token ? `token=${encodeURIComponent(token)}` : '');
+                        const basePath = getRedirectBasePath(req);
+                        const fallbackUrl = `${basePath}/?` + (token ? `token=${encodeURIComponent(token)}` : '');
                         res.redirect(fallbackUrl);
                     }
                 });
@@ -243,10 +246,12 @@ function loginPage(req: Request, res: Response) {
                     loadLazy(userIdParam);
                 }
 
-                res.redirect('.');
+                const basePath = getRedirectBasePath(req);
+                res.redirect(basePath || '.');
             } catch (err: any) {
                 getLog().error(`[LOGIN] ⚠️ User data init failed but allowing login: ${err.message}`);
-                res.redirect('.');
+                const basePath = getRedirectBasePath(req);
+                res.redirect(basePath || '.');
             }
         });
         return;
@@ -302,7 +307,8 @@ async function setPassword(req: Request, res: Response) {
     const { passwordService } = await import("@triliumnext/core");
     await passwordService.setPassword(password1);
 
-    res.redirect("login");
+    const basePath = getRedirectBasePath(req);
+    res.redirect(`${basePath}/login`);
 }
 
 /**
@@ -370,10 +376,12 @@ async function login(req: Request, res: Response) {
                 loadLazy(trimmedUserId);
             }
 
-            res.redirect('.');
+            const basePath = getRedirectBasePath(req);
+            res.redirect(basePath || '.');
         } catch (err: any) {
             getLog().error(`[LOGIN] ⚠️ User data init or lazy load failed but allowing login: ${err.message}`);
-            res.redirect('.');
+            const basePath = getRedirectBasePath(req);
+            res.redirect(basePath || '.');
         }
     });
 }
@@ -406,9 +414,11 @@ function logout(req: Request, res: Response) {
         getLog().info(`[LOGOUT] ✅ Cache cleared, reloaded system-only data`);
 
         if (openID.isOpenIDEnabled() && openIDEncryption.isSubjectIdentifierSaved()) {
-            void res.oidc.logout({ returnTo: '/' });
+            const basePath = getRedirectBasePath(req);
+            void res.oidc.logout({ returnTo: basePath || '/' });
         } else {
-            res.redirect('login');
+            const basePath = getRedirectBasePath(req);
+            res.redirect(`${basePath}/login`);
         }
     });
 }

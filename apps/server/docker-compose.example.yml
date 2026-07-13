@@ -1,0 +1,91 @@
+# Trilium Server Docker Compose Configuration
+# Copy this file to docker-compose.yml and modify as needed
+#
+# Usage:
+#   cp docker-compose.example.yml docker-compose.yml
+#   docker-compose up -d
+
+version: '3.8'
+
+services:
+  trilium:
+    build: .
+    container_name: trilium-server
+    restart: unless-stopped
+    ports:
+      - "8080:8080"
+    volumes:
+      # Persist data directory
+      - trilium-data:/home/node/trilium-data
+    environment:
+      # ===========================================
+      # Base Path Configuration (IMPORTANT!)
+      # ===========================================
+      # This MUST match your Vite/Nginx proxy path configuration!
+      #
+      # Example scenarios:
+      #   1. Vite proxy: /trilium -> http://localhost:8080
+      #      Set: TRILIUM_BASE_PATH=/trilium
+      #
+      #   2. Vite proxy: /notes -> http://localhost:8080
+      #      Set: TRILIUM_BASE_PATH=/notes
+      #
+      #   3. Nginx reverse proxy: https://your-domain.com/knowledge/
+      #      Set: TRILIUM_BASE_PATH=/knowledge
+      #
+      #   4. Direct access (no subpath): https://trilium.your-domain.com/
+      #      Set: TRILIUM_BASE_PATH=/
+      - TRILIUM_BASE_PATH=${TRILIUM_BASE_PATH:-/trilium}
+
+      # ===========================================
+      # SSO/JWT Configuration (Optional)
+      # ===========================================
+      # Uncomment and configure for production:
+      # - SSO_JWT_SECRET=${SSO_JWT_SECRET:-}
+      # - SKIP_JWT_VERIFICATION=${SKIP_JWT_VERIFICATION:-true}
+      
+      # For development (insecure, no JWT signature verification):
+      - SKIP_JWT_VERIFICATION=${SKIP_JWT_VERIFICATION:-true}
+
+    healthcheck:
+      test: ["CMD", "exec", "gosu", "node", "node", "/usr/src/app/docker_healthcheck.cjs"]
+      start_period: 10s
+      interval: 30s
+      timeout: 5s
+      retries: 3
+
+volumes:
+  trilium-data:
+    driver: local
+
+# ===========================================
+# Network Configuration (Optional)
+# ===========================================
+# If you need to connect to other services (e.g., Vite frontend):
+# networks:
+#   default:
+#     name: trilium-network
+#     external: true
+
+# ===========================================
+# Example: Custom Base Path Configuration
+# ===========================================
+# If your Vite app uses a different proxy path, update the .env file:
+#
+# File: .env
+# -------------------
+# TRILIUM_BASE_PATH=/my-custom-path
+# -------------------
+#
+# Then update your Vite config (vite.config.ts):
+# -------------------
+# server: {
+#   proxy: {
+#     '/my-custom-path': {
+#       target: 'http://localhost:8080',
+#       changeOrigin: true,
+#       rewrite: (path) => path.replace(/^\/my-custom-path/, '')
+#     }
+#   }
+# }
+# -------------------

@@ -8,7 +8,7 @@ import { getLog } from "@triliumnext/core";
 import openID from "./open_id.js";
 import sqlInit from "./sql_init.js";
 import totp from "./totp.js";
-import { isElectron } from "./utils.js";
+import { isElectron, getRedirectBasePath } from "./utils.js";
 
 let noAuthentication = false;
 refreshAuth();
@@ -82,14 +82,16 @@ async function checkAuth(req: Request, res: Response, next: NextFunction) {
                             if (saveErr) {
                                 console.error('[AUTH-IFRAME] Error saving session:', saveErr);
                             } else {
-                                getLog().info(`[AUTH-IFRAME] ✅ Session saved, redirecting to app...`);
-                                res.redirect(`/trilium/?token=${encodeURIComponent(token)}`);
+                                const basePath = getRedirectBasePath(req);
+                                getLog().info(`[AUTH-IFRAME] ✅ Session saved, redirecting to app... [basePath: ${basePath || '(direct)'}]`);
+                                res.redirect(`${basePath}/?token=${encodeURIComponent(token)}`);
                             }
                         });
                     } catch (sessionError) {
                         console.error('[AUTH-IFRAME] Critical error updating session:', sessionError);
+                        const basePath = getRedirectBasePath(req);
                         // fallback to normal login
-                        res.redirect(`/trilium?token=${encodeURIComponent(token)}`);
+                        res.redirect(`${basePath}?token=${encodeURIComponent(token)}`);
                     }
                     
                     return;  // ← 关键：不再继续执行后面的 redirect！
@@ -188,20 +190,22 @@ async function checkAuth(req: Request, res: Response, next: NextFunction) {
                             if (saveErr) {
                                 console.error('[TOKEN-SWITCH] Error saving session:', saveErr);
                             } else {
+                                const basePath = getRedirectBasePath(req);
                                 // 🔄 重定向回原 URL（带 token），让浏览器重新发起请求
                                 const originalPath = req.originalUrl || '/';
-                                console.log(originalPath,req.originalUrl,'我是originalPath')
+                                
                                 const redirectUrl = originalPath.includes('token=') 
                                     ? originalPath 
                                     : `${originalPath}?token=${encodeURIComponent(currentUrlToken)}`;
                                 
-                                getLog().info(`[TOKEN-SWITCH] 🔄 Redirecting iframe to: ${redirectUrl.substring(0, 50)}...`);
-                                res.redirect(`/trilium${redirectUrl}`);
+                                getLog().info(`[TOKEN-SWITCH] 🔄 Redirecting iframe to: ${basePath}${redirectUrl.substring(0, 50)}... [basePath: ${basePath || '(direct)'}]`);
+                                res.redirect(`${basePath}${redirectUrl}`);
                             }
                         });
                     } catch (sessionError) {
                         console.error('[TOKEN-SWITCH] Critical error updating session:', sessionError);
-                        res.redirect(`/trilium?token=${encodeURIComponent(currentUrlToken)}`);
+                        const basePath = getRedirectBasePath(req);
+                        res.redirect(`${basePath}?token=${encodeURIComponent(currentUrlToken)}`);
                     }
                     
                     return;
