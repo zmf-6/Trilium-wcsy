@@ -187,6 +187,19 @@ async function checkAuth(req: Request, res: Response, next: NextFunction) {
                         
                         getLog().info(`[TOKEN-SWITCH] ✅ Full session rebuilt for iframe user: ${user.userId}`);
                         
+                        // 🚨 关键修复：先保存 session，确保后续请求能正确认证
+                        await new Promise<void>((resolve, reject) => {
+                            req.session.save((err) => {
+                                if (err) {
+                                    console.error('[TOKEN-SWITCH] Error saving session before init:', err);
+                                    reject(err);
+                                } else {
+                                    getLog().info(`[TOKEN-SWITCH] ✅ Session saved before user initialization`);
+                                    resolve();
+                                }
+                            });
+                        });
+                        
                         // 🆕 初始化用户数据（首次登录导入 demo.zip）
                         // 使用 cls.init() 包装以确保有正确的 CLS 上下文
                         getLog().info(`[TOKEN-SWITCH] Checking initialization for user: ${user.userId}...`);
@@ -205,23 +218,16 @@ async function checkAuth(req: Request, res: Response, next: NextFunction) {
                             await initializeUserDataForUser(user.userId);
                         });
                         
-                        // 手动保存 session（确保立即生效）
-                        req.session.save((saveErr) => {
-                            if (saveErr) {
-                                console.error('[TOKEN-SWITCH] Error saving session:', saveErr);
-                            } else {
-                                const basePath = getRedirectBasePath(req);
-                                // 🔄 重定向回原 URL（带 token），让浏览器重新发起请求
-                                const originalPath = req.originalUrl || '/';
-                                
-                                const redirectUrl = originalPath.includes('token=') 
-                                    ? originalPath 
-                                    : `${originalPath}?token=${encodeURIComponent(currentUrlToken)}`;
-                                
-                                getLog().info(`[TOKEN-SWITCH] 🔄 Redirecting iframe to: ${basePath}${redirectUrl.substring(0, 50)}... [basePath: ${basePath || '(direct)'}]`);
-                                res.redirect(`${basePath}${redirectUrl}`);
-                            }
-                        });
+                        // 重定向（session 已在上面保存）
+                        // 🔄 重定向回原 URL（带 token），让浏览器重新发起请求
+                        const originalPath = req.originalUrl || '/';
+                        
+                        const redirectUrl = originalPath.includes('token=') 
+                            ? originalPath 
+                            : `${originalPath}?token=${encodeURIComponent(currentUrlToken)}`;
+                        
+                        getLog().info(`[TOKEN-SWITCH] 🔄 Redirecting iframe to: ${basePath}${redirectUrl.substring(0, 50)}... [basePath: ${basePath || '(direct)'}]`);
+                        res.redirect(`${basePath}${redirectUrl}`);
                     } catch (sessionError) {
                         console.error('[TOKEN-SWITCH] Critical error updating session:', sessionError);
                         const basePath = getRedirectBasePath(req);

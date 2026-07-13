@@ -62,7 +62,7 @@ export default function GlobalMenu({ isHorizontalLayout }: { isHorizontalLayout:
 
             {/* <SwitchToOptions /> */}
             <MenuItem command="showLaunchBarSubtree" icon={`bx ${isMobile() ? "bx-mobile" : "bx-sidebar"}`} text={t("global_menu.configure_launchbar")} />
-            <AdvancedMenu dropStart={!isVerticalLayout} />
+            {/* <AdvancedMenu dropStart={!isVerticalLayout} /> */}
             <MenuItem command="showOptions" icon="bx bx-cog" text={t("global_menu.options")} />
             <FormDropdownDivider />
 
