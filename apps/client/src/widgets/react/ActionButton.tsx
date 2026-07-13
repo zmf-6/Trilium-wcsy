@@ -21,7 +21,6 @@ export interface ActionButtonProps extends Pick<HTMLAttributes<HTMLButtonElement
 const cachedIsMobile = isMobile();
 
 export default function ActionButton({ text, icon, className, triggerCommand, titlePosition, noIconActionClass, frame, active, disabled, ...restProps }: ActionButtonProps) {
-    console.log(text,'ActionButton')
     const buttonRef = useRef<HTMLButtonElement>(null);
     const [ keyboardShortcut, setKeyboardShortcut ] = useState<string[]>();
     const showLabelBelow = titlePosition === "right"; // 垂直布局时显示在下方
