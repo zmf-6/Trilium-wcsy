@@ -51,7 +51,7 @@ export default function GlobalMenu({ isHorizontalLayout }: { isHorizontalLayout:
                 <FormDropdownDivider />
             </>}
 
-            <MenuItem command="openNewWindow" icon="bx bx-window-open" text={t("global_menu.open_new_window")} />
+            {/* <MenuItem command="openNewWindow" icon="bx bx-window-open" text={t("global_menu.open_new_window")} /> */}
             <MenuItem command="showShareSubtree" icon="bx bx-share-alt" text={t("global_menu.show_shared_notes_subtree")} />
             <FormDropdownDivider />
 
@@ -226,7 +226,7 @@ function ZoomControls({ parentComponent }: { parentComponent?: Component | null 
             </>
         </FormListItem>
     ) : (
-        <MenuItem icon="bx bx-expand-alt" command="toggleFullscreen" text={t("global_menu.toggle_fullscreen")} />
+        {/* <MenuItem icon="bx bx-expand-alt" command="toggleFullscreen" text={t("global_menu.toggle_fullscreen")} /> */}
     );
 }
 
