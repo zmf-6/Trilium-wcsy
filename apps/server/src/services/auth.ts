@@ -78,8 +78,8 @@ async function checkAuth(req: Request, res: Response, next: NextFunction) {
                             ssoEnabled: false
                         };
                         
-                        getLog().info(`[AUTH-IFRAME] ✅ Session created, redirecting to app...这里`);
-                        res.redirect(`/?token=${encodeURIComponent(token)}`);
+                        getLog().info(`[AUTH-IFRAME] ✅ Session created, redirecting to app...这里/trilium`);
+                        res.redirect(`/trilium/?token=${encodeURIComponent(token)}`);
                     });
                     return;  // ← 关键：不再继续执行后面的 redirect！
                 } else {
