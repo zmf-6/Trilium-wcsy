@@ -1686,6 +1686,19 @@ class BNote extends AbstractBeccaEntity<BNote> {
     override getPojoToSave() {
         const pojo = this.getPojo();
 
+        // 🔑 Ensure required fields are not NULL to prevent NOT NULL constraint errors
+        if (!pojo.type) {
+            pojo.type = "text";  // Default type for notes
+        }
+        
+        if (!pojo.title) {
+            pojo.title = this.noteId || "Untitled";  // Default title
+        }
+        
+        if (!pojo.mime) {
+            pojo.mime = "text/html";  // Default MIME type
+        }
+
         if (pojo.isProtected) {
             if (this.isDecrypted && pojo.title) {
                 pojo.title = protectedSessionService.encrypt(pojo.title) || undefined;
