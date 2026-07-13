@@ -5,7 +5,7 @@ import config from "./config.js";
 import { isInternalElectronRequest } from "./electron_request.js";
 import etapiTokenService from "./etapi_tokens.js";
 import { getLog } from "@triliumnext/core";
-import namespace from "../cls_provider.js";
+import { namespace } from "../cls_provider.js";
 import openID from "./open_id.js";
 import sqlInit from "./sql_init.js";
 import totp from "./totp.js";
