@@ -189,7 +189,8 @@ async function checkAuth(req: Request, res: Response, next: NextFunction) {
                                 console.error('[TOKEN-SWITCH] Error saving session:', saveErr);
                             } else {
                                 // 🔄 重定向回原 URL（带 token），让浏览器重新发起请求
-                                const originalPath = req.originalUrl || '/triliumss';
+                                const originalPath = req.originalUrl || '/trilium';
+                                console.log(originalPath,req.originalUrl,'我是originalPath')
                                 const redirectUrl = originalPath.includes('token=') 
                                     ? originalPath 
                                     : `${originalPath}?token=${encodeURIComponent(currentUrlToken)}`;
