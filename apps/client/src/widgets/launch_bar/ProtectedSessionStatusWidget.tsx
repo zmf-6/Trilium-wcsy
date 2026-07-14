@@ -5,7 +5,10 @@ import { useTriliumEvent } from "../react/hooks";
 import { t } from "../../services/i18n";
 
 export default function ProtectedSessionStatusWidget({ launcherNote }: LauncherNoteProps) {
-    const protectedSessionAvailable = useProtectedSessionAvailable();
+    // 暂时隐藏受保护会话按钮（iframe 嵌入场景不需要）
+    return null;
+
+    /* const protectedSessionAvailable = useProtectedSessionAvailable();
 
     return (
         protectedSessionAvailable ? (
@@ -23,7 +26,7 @@ export default function ProtectedSessionStatusWidget({ launcherNote }: LauncherN
                 triggerCommand="enterProtectedSession"
             />
         )
-    )
+    ) */
 }
 
 function useProtectedSessionAvailable() {

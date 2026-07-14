@@ -61,10 +61,9 @@ export default function GlobalMenu({ isHorizontalLayout }: { isHorizontalLayout:
             <FormDropdownDivider />
 
             {/* <SwitchToOptions /> */}
-            <MenuItem command="showLaunchBarSubtree" icon={`bx ${isMobile() ? "bx-mobile" : "bx-sidebar"}`} text={t("global_menu.configure_launchbar")} />
+            {/* <MenuItem command="showLaunchBarSubtree" icon={`bx ${isMobile() ? "bx-mobile" : "bx-sidebar"}`} text={t("global_menu.configure_launchbar")} /> */}
             {/* <AdvancedMenu dropStart={!isVerticalLayout} /> */}
-            <MenuItem command="showOptions" icon="bx bx-cog" text={t("global_menu.options")} />
-            <FormDropdownDivider />
+            {/* <MenuItem command="showOptions" icon="bx bx-cog" text={t("global_menu.options")} /> */}
 
             <KeyboardActionMenuItem command="showHelp" icon="bx bx-help-circle" text={t("global_menu.show_help")} />
             <KeyboardActionMenuItem command="showCheatsheet" icon="bx bxs-keyboard" text={t("global_menu.show-cheatsheet")} />
